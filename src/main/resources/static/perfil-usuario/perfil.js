@@ -77,7 +77,7 @@ function preencherMedalhas(medalhas) {
         figura.appendChild(img);
     });
 }
-
+    
 async function carregarPerfil() {
     const usuario = await buscarJson("/usuarios/me");
     localStorage.setItem("userId", usuario.id);
