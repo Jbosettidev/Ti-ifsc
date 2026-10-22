@@ -18,17 +18,6 @@ const IMAGEM_PADRAO = "conquistas (4).png";
 const $ = (id) => document.getElementById(id);
 const setTexto = (id, texto) => { const el = $(id); if (el) el.textContent = texto; };
 
-async function buscarJson(url) {
-    const res = await fetch(url);
-    if (res.status === 401) {              // sessão expirada: volta para o login
-        localStorage.removeItem("userId");
-        window.location.href = "/TelasIniciais/login.html";
-        throw new Error("Não autenticado");
-    }
-    if (!res.ok) throw new Error(`${url} respondeu ${res.status}`);
-    return res.json();
-}
-
 function classificar(nivel) {
     if (nivel >= 6) return "Avançado";
     if (nivel >= 3) return "Intermediário";

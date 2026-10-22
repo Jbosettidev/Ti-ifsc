@@ -1,12 +1,18 @@
 package com.example.demo.user;
 
+import com.example.demo.ofensiva.OfensivaDTO;
+import com.example.demo.ofensiva.OfensivaService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.ZoneId;
 
 @RestController
 @RequestMapping("/usuarios")
@@ -17,6 +23,12 @@ public class UsuarioController {
     public UsuarioController(UsuarioServices usuarioServices) {
         this.usuarioServices = usuarioServices;
     }
+
+    @Autowired
+    private OfensivaService ofensivaService;
+
+    @Autowired
+    private UsuarioRepository usuarioRepository;
 
     /** Tela de segurança: senha atual obrigatória; novaSenha e novoEmail são opcionais (pelo menos um). */
     public record AtualizarSegurancaRequest(String senha, String novaSenha, String novoEmail) {}
@@ -79,5 +91,24 @@ public class UsuarioController {
         if (session != null) {
             session.invalidate();
         }
+    }
+
+    @PostMapping("/{id}/atividade")
+    public ResponseEntity<Void> registrarAtividade(@PathVariable Long id) {
+        ofensivaService.registrarAtividade(id, ZoneId.of("America/Sao_Paulo"));
+        return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/{id}/ofensiva")
+    public ResponseEntity<OfensivaDTO> consultarOfensiva(@PathVariable Long id) {
+        Usuario usuario = usuarioRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+
+        OfensivaDTO dto = new OfensivaDTO(
+                usuario.getOfensivaAtual(),
+                usuario.getMaiorOfensiva(),
+                usuario.getUltimaAtividade()
+        );
+        return ResponseEntity.ok(dto);
     }
 }
