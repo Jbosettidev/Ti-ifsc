@@ -27,11 +27,11 @@
                 <ion-icon class="icone toggleSenha" name="eye-off-outline"></ion-icon>
             </div>
 
-            <a href="senha1.html" class="botao-secundario">Esqueceu a senha?</a>
+            <a href="senha1.html" class="botao-secundario">Esqueceu a senha?</a>        
 
             <div class="botao-container">
                 <input type="submit" class="botao" id="botao-login" value="Entrar">
-                <input type="button" onclick="window.location.href='cadastro.html';" class="botao" value="Cadastrar">
+<input type="button" onclick="window.location.href='/TelasIniciais/cadastro.html';" class="botao" value="Cadastrar">
             </div>
             <p id="msg" style="text-align: center; margin-top: 1rem; color: #26215C; font-weight: 600;"></p>
         </div>
@@ -43,7 +43,6 @@
         const form = document.getElementById('form-login');
         const msg = document.getElementById('msg');
         const botao = document.getElementById('botao-login');
-        const apiUrl = window.location.origin + '/usuarios/login';
         const urlParams = new URLSearchParams(window.location.search);
 
         if (urlParams.get('error')) {
@@ -54,9 +53,16 @@
             msg.textContent = 'Você saiu com sucesso!';
         }
 
-        // Se já tem userId, vai pra home
+             // Só pula o login se a sessão ainda estiver válida no servidor.
+        // (Só olhar o localStorage deixava o usuário preso com um userId velho.)
         if (localStorage.getItem('userId')) {
-            window.location.replace('/');
+            fetch('/usuarios/me').then((r) => {
+                if (r.ok) {
+                    window.location.replace('/index.html');
+                } else {
+                    localStorage.removeItem('userId');
+                }
+            }).catch(() => {});
         }
 
         // ===================== BOLHAS =====================
@@ -87,38 +93,32 @@
             const senha = document.getElementById('senha').value;
 
             botao.disabled = true;
-            botao.textContent = 'Entrando...';
+            botao.value = 'Entrando...';
 
             try {
-                const res = await fetch(apiUrl, {
+                const res = await fetch('/login', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, senha })
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({ email, senha })
                 });
 
-                const texto = await res.text();
-
                 if (res.ok) {
-                    const usuario = JSON.parse(texto);
+                    const me = await fetch('/usuarios/me');
+                    const usuario = await me.json();
                     localStorage.setItem('userId', usuario.id);
                     msg.style.color = '#1a7a3a';
                     msg.textContent = 'Login realizado! Redirecionando...';
-                    setTimeout(() => { window.location.href = '../index.html'; }, 600);
+                    setTimeout(() => { window.location.href = '/index.html'; }, 600);
                     return;
                 }
 
-                try {
-                    const erro = JSON.parse(texto);
-                    mostrarErro(erro.message || texto);
-                } catch {
-                    mostrarErro(texto || 'E-mail ou senha incorretos.');
-                }
-            } catch {
                 mostrarErro('E-mail ou senha incorretos.');
+            } catch {
+                mostrarErro('Erro de conexão com o servidor.');
             } finally {
                 if (msg.textContent !== 'Login realizado! Redirecionando...') {
                     botao.disabled = false;
-                    botao.textContent = 'Entrar';
+                    botao.value = 'Entrar';
                 }
             }
         });

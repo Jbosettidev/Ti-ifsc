@@ -30,6 +30,19 @@ public class ProgressController {
     private final UsuarioRepository usuarioRepository;
     private final MedalhaServices medalhaServices;
 
+    /** Resumo do desempenho do usuário; a tela de conquistas usa para mostrar o % de acertos. */
+    public record ResumoProgressoResponse(int licoesConcluidas, int totalAcertos, int totalPerguntas, int ofensiva) {}
+    @GetMapping
+    public ResponseEntity<ResumoProgressoResponse> resumirProgresso(@RequestParam(defaultValue = "1") Long usuarioId) {
+        List<UserLessonProgress> concluidas = progressoRepository.findByUsuario_Id(usuarioId);
+        int acertos = concluidas.stream()
+                .mapToInt(p -> p.getTotalAcertos() == null ? 0 : p.getTotalAcertos()).sum();
+        int perguntas = concluidas.stream()
+                .mapToInt(p -> p.getTotalPerguntas() == null ? 0 : p.getTotalPerguntas()).sum();
+        int ofensiva = medalhaServices.calcularOfensiva(usuarioId);
+        return ResponseEntity.ok(new ResumoProgressoResponse(concluidas.size(), acertos, perguntas, ofensiva));    
+    }
+
     // usuarioId com padrão 1 só até o front mandar o usuário logado.
     @PostMapping
     public ResponseEntity<Void> salvarProgresso(@RequestBody ProgressRequestDTO dto,
@@ -53,6 +66,10 @@ public class ProgressController {
         progresso.setTotalPerguntas(dto.getTotalPerguntas());
         progresso.setConcluidoEm(LocalDateTime.now());
         progressoRepository.save(progresso);
+         // Soma o XP da lição no total do usuário (o perfil lê usuario.xpTotal).
+        int xpGanho = dto.getXpGanho() == null ? 0 : dto.getXpGanho();
+        usuario.setXpTotal(usuario.getXpTotal() + xpGanho);
+        usuarioRepository.save(usuario);
 
         // Medalhas
         medalhaServices.avaliarPrimeiraMissao(usuarioId);
