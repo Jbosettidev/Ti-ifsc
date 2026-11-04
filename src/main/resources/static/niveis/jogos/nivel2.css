@@ -24,6 +24,7 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -99,6 +100,9 @@ body {
 
 #wrap {
   position: relative;
+  width: min(100%, max(320px, calc((100vh - 270px) * 1.667)));
+  width: min(100%, max(320px, calc((100dvh - 270px) * 1.667)));
+  margin-inline: auto;
   border-radius: 20px;
   padding: 8px;
   background: var(--off);
@@ -262,7 +266,7 @@ button:focus-visible {
   position: fixed;
   inset: 0;
   display: none;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: 20px;
   background: #26215cee;
@@ -276,6 +280,7 @@ button:focus-visible {
   background: var(--off);
   padding: 30px;
   border-radius: 22px;
+  width: 100%;
   max-width: 520px;
   box-shadow: 0 20px 50px #26215c70;
   animation: ent 0.5s ease-out;
@@ -305,6 +310,14 @@ button:focus-visible {
 }
 
 @media (max-width: 600px) {
+  #ov {
+    padding: 12px;
+  }
+
+  .caixa {
+    padding: 22px 18px;
+  }
+
   .grid {
     grid-template-columns: 1fr;
   }

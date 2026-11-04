@@ -63,4 +63,8 @@ public class Usuario {
     private LocalDate ultimaAtividade;
     private int ofensivaAtual;
     private int maiorOfensiva;
+
+    // Caminho da foto de perfil no bucket do Supabase (ex.: usuarios/7/avatar-1730000000000.jpg).
+    // null = usuário sem foto; o front mostra a imagem padrão.
+    private String avatarChave;
 }

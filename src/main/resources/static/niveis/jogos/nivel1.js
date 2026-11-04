@@ -186,7 +186,9 @@ function resolve(card) {
 }
 function end(win) {
     const n = st.hit;
-    show(`<h2>${win ? 'Nível 1 concluído!' : 'Sistema comprometido'}</h2><p>Você identificou <b>${n} de ${Q.length}</b> invasores.<br>${n >= 8 ? 'Você domina os tipos de invasores.' : 'Revise os tipos de invasores e tente de novo.'}</p>`, 'Jogar de novo', start);
+    show(`<h2>${win ? 'Nível 1 concluído!' : 'Sistema comprometido'}</h2><p>Você identificou <b>${n} de ${Q.length}</b> invasores.<br>${n >= 8 ? 'Você domina os tipos de invasores.' : 'Revise os tipos de invasores e tente de novo.'}</p><p id="salvo" class="salvo"></p>`, 'Jogar de novo', start);
+    // Vitória (chegou ao fim com pelo menos um escudo): grava o resultado no desafio final do nível 1.
+    if (win) DesafioFinal.registrarEm('salvo', { acertos: n, total: Q.length });
 }
 function fire() {
     if (!st || !st.run || st.bul) return;
@@ -271,5 +273,10 @@ addEventListener('keyup', e => {
 
 addEventListener('keyup', e => { if (st) st.keys[e.key] = false });
 
+
+// Arrastar na tela move a nave e tocar atira (como diz o texto da tela inicial)
+DesafioFinal.controlarPorToque(cv, W,
+    x => { if (st) st.tx = Math.max(20, Math.min(W - 20, x)); },
+    () => { if (st && st.run) fire(); });
 
 intro(); loop();

@@ -25,11 +25,21 @@
                 </a>
 
                 <div class="moldura">
-                    <img src="/perfil-usuario/img/perfilicon.png" alt="Avatar">
+                    <!-- O perfil.js troca pela foto do usuário (GET /usuarios/{id}/avatar) quando ele tiver uma -->
+                    <img id="avatar-img" src="/perfil-usuario/img/perfilicon.png" alt="Foto de perfil">
                 </div>
+
+                <button type="button" class="avatar-editar" id="avatar-editar" title="Trocar foto"
+                    aria-label="Trocar foto de perfil">
+                    <span class="material-symbols-outlined">photo_camera</span>
+                </button>
+                <input type="file" id="avatar-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
             </div>
+
             <!-- O perfil.js troca "NOME" pelo nome do usuário logado -->
             <h1 class="nome" id="nome">NOME</h1>
+            <p class="avatar-status" id="avatar-status" role="status" aria-live="polite"></p>
+            <button type="button" class="avatar-remover" id="avatar-remover" hidden>Remover foto</button>
         </header>
 
         <section class="nivel">
@@ -62,6 +72,11 @@
                     </div>
                     <span class="descricao-numero">Sequência</span>
                 </div>
+
+                <div class="card-pequeno">
+                    <span class="numero" id="recorde">0</span>
+                    <span class="descricao-numero">Recorde</span>
+                </div>
             </section>
 
             <div class="separacao-geral">
@@ -91,7 +106,7 @@
                 <div class="card-curso">
                     <div class="head-curso">
                         <span class="descricao-card">Conquistas</span>
-                        <span class="aqui">Ver todas →</span>
+                        <span class="aqui" id="conquistas-link">Ver todas →</span>
                     </div>
                     <figure class="container" id="medalhas">Carregando...</figure>
                 </div>

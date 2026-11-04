@@ -3,6 +3,7 @@ package com.example.demo.controller;
 import com.example.demo.dto.ProgressRequestDTO;
 import com.example.demo.excessoes.ResourceNotFoundException;
 import com.example.demo.medalha.MedalhaServices;
+import com.example.demo.ofensiva.OfensivaService;
 import com.example.demo.model.Lesson;
 import com.example.demo.model.Level;
 import com.example.demo.repository.LessonRepository;
@@ -29,6 +30,7 @@ public class ProgressController {
     private final LevelRepository levelRepository;
     private final UsuarioRepository usuarioRepository;
     private final MedalhaServices medalhaServices;
+    private final OfensivaService ofensivaService;
 
     /** Resumo do desempenho do usuário; a tela de conquistas usa para mostrar o % de acertos. */
     public record ResumoProgressoResponse(int licoesConcluidas, int totalAcertos, int totalPerguntas, int ofensiva) {}
@@ -53,33 +55,80 @@ public class ProgressController {
         Lesson licao = lessonRepository.findById(dto.getLessonId())
                 .orElseThrow(() -> new ResourceNotFoundException("Lição não encontrada"));
 
-        // Lição já concluída: é só revisão, não grava de novo nem soma XP.
-        if (progressoRepository.existsByUsuario_IdAndLessonId(usuarioId, licao.getId())) {
-            return ResponseEntity.ok().build();
+        if (licao.isDesafioFinal()) {
+            // Desafio final (jogo): pode ser jogado de novo, mas só grava se o resultado melhorar.
+            int total = dto.getTotalPerguntas() == null ? 0 : Math.max(0, dto.getTotalPerguntas());
+            int acertos = dto.getTotalAcertos() == null ? 0 : Math.max(0, Math.min(dto.getTotalAcertos(), total));
+            if (!salvarDesafioFinal(usuario, licao, acertos, total)) {
+                return ResponseEntity.ok().build();
+            }
+            medalhaServices.avaliarMedalhaDeJogoFinal(usuarioId, acertos, total);
+        } else {
+            // Lição já concluída: é só revisão, não grava de novo nem soma XP.
+            if (progressoRepository.existsByUsuario_IdAndLessonId(usuarioId, licao.getId())) {
+                return ResponseEntity.ok().build();
+            }
+            gravarProgresso(usuario, licao, dto.getXpGanho(), dto.getTotalAcertos(), dto.getTotalPerguntas());
         }
 
-        UserLessonProgress progresso = new UserLessonProgress();
-        progresso.setUsuario(usuario);
-        progresso.setLessonId(licao.getId());
-        progresso.setXpGanho(dto.getXpGanho());
-        progresso.setTotalAcertos(dto.getTotalAcertos());
-        progresso.setTotalPerguntas(dto.getTotalPerguntas());
-        progresso.setConcluidoEm(LocalDateTime.now());
-        progressoRepository.save(progresso);
-         // Soma o XP da lição no total do usuário (o perfil lê usuario.xpTotal).
-        int xpGanho = dto.getXpGanho() == null ? 0 : dto.getXpGanho();
-        usuario.setXpTotal(usuario.getXpTotal() + xpGanho);
-        usuarioRepository.save(usuario);
+        // Fez atividade hoje: atualiza ofensiva guardada no usuário (maior ofensiva, última atividade).
+        ofensivaService.registrarAtividade(usuarioId, OfensivaService.ZONA);
 
         // Medalhas
         medalhaServices.avaliarPrimeiraMissao(usuarioId);
         medalhaServices.avaliarOfensiva(usuarioId);
-        if (licao.isDesafioFinal() && dto.getTotalAcertos() != null && dto.getTotalPerguntas() != null) {
-            medalhaServices.avaliarMedalhaDeJogoFinal(usuarioId, dto.getTotalAcertos(), dto.getTotalPerguntas());
-        }
         avaliarSeNivelFoiCompletado(usuarioId, licao);
 
         return ResponseEntity.ok().build();
+    }
+
+    /** Grava o resultado da lição e soma o XP no total do usuário (o perfil lê usuario.xpTotal). */
+    private void gravarProgresso(Usuario usuario, Lesson licao, Integer xp, Integer acertos, Integer perguntas) {
+        UserLessonProgress progresso = new UserLessonProgress();
+        progresso.setUsuario(usuario);
+        progresso.setLessonId(licao.getId());
+        progresso.setXpGanho(xp);
+        progresso.setTotalAcertos(acertos);
+        progresso.setTotalPerguntas(perguntas);
+        progresso.setConcluidoEm(LocalDateTime.now(OfensivaService.ZONA));
+        progressoRepository.save(progresso);
+
+        usuario.setXpTotal(usuario.getXpTotal() + (xp == null ? 0 : xp));
+        usuarioRepository.save(usuario);
+    }
+
+    /**
+     * Desafio final: a primeira vez grava; nas próximas só atualiza se o aproveitamento for maior
+     * (e soma apenas a diferença de XP, então jogar de novo não rende XP em dobro).
+     * O XP é calculado aqui, proporcional aos acertos, e não vem do navegador.
+     * Retorna true se gravou algo.
+     */
+    private boolean salvarDesafioFinal(Usuario usuario, Lesson licao, int acertos, int total) {
+        if (total <= 0) return false; // resultado inválido
+
+        int xpDoDesafio = licao.getXpTotal() == null ? 0 : licao.getXpTotal();
+        int xp = Math.round(xpDoDesafio * acertos / (float) total);
+
+        UserLessonProgress anterior = progressoRepository
+                .findTopByUsuario_IdAndLessonIdOrderByConcluidoEmDesc(usuario.getId(), licao.getId());
+        if (anterior == null) {
+            gravarProgresso(usuario, licao, xp, acertos, total);
+            return true;
+        }
+
+        double novoAproveitamento = acertos * 100.0 / total;
+        if (novoAproveitamento <= anterior.calcularAproveitamento()) return false; // não melhorou
+
+        int xpAnterior = anterior.getXpGanho() == null ? 0 : anterior.getXpGanho();
+        anterior.setXpGanho(xp);
+        anterior.setTotalAcertos(acertos);
+        anterior.setTotalPerguntas(total);
+        anterior.setConcluidoEm(LocalDateTime.now(OfensivaService.ZONA));
+        progressoRepository.save(anterior);
+
+        usuario.setXpTotal(usuario.getXpTotal() + Math.max(0, xp - xpAnterior));
+        usuarioRepository.save(usuario);
+        return true;
     }
 
     private void avaliarSeNivelFoiCompletado(Long usuarioId, Lesson licaoConcluida) {

@@ -366,10 +366,13 @@ function end(win) {
   const n = st.hit;
 
   show(
-    `<h2>${win ? "Nível 4 concluído!" : "Sistema comprometido"}</h2><p>Você identificou corretamente <b>${n} de ${Q.length}</b> situações.<br>${n >= 8 ? "Você conhece os procedimentos para recuperar um dispositivo infectado!" : "Revise as etapas de recuperação de dispositivos e tente novamente."}</p>`,
+    `<h2>${win ? "Nível 4 concluído!" : "Sistema comprometido"}</h2><p>Você identificou corretamente <b>${n} de ${Q.length}</b> situações.<br>${n >= 8 ? "Você conhece os procedimentos para recuperar um dispositivo infectado!" : "Revise as etapas de recuperação de dispositivos e tente novamente."}</p><p id="salvo" class="salvo"></p>`,
     "Jogar de novo",
     start,
   );
+
+  // Vitória (chegou ao fim com pelo menos um escudo): grava o resultado no desafio final do nível 4.
+  if (win) DesafioFinal.registrarEm("salvo", { acertos: n, total: Q.length });
 }
 
 // Dispara o tiro
@@ -559,6 +562,18 @@ addEventListener("keyup", (e) => {
     st.keys[e.key] = false;
   }
 });
+
+// Arrastar na tela move a nave e tocar atira (como diz o texto da tela inicial)
+DesafioFinal.controlarPorToque(
+  cv,
+  W,
+  (x) => {
+    if (st) st.tx = Math.max(20, Math.min(W - 20, x));
+  },
+  () => {
+    if (st && st.run) fire();
+  },
+);
 
 // Inicia a tela e o loop
 intro();

@@ -36,7 +36,11 @@ function renderNivel(nivel) {
     svgEl.setAttribute("class", "linhas-licoes");
     listaEl.appendChild(svgEl);
 
-    const licoes = (nivel.licoes || []).sort((a, b) => a.ordem - b.ordem);
+    const todas = (nivel.licoes || []).sort((a, b) => a.ordem - b.ordem);
+    // O desafio final também é uma lição no banco (é nela que o jogo grava o resultado),
+    // mas ele aparece como o botão grandão lá embaixo, não como uma bolinha da trilha.
+    const licoes = todas.filter((l) => !l.desafioFinal);
+    const desafio = todas.find((l) => l.desafioFinal);
 
     licoes.forEach((licao, indice) => {
         const pill = document.createElement("button");
@@ -55,15 +59,34 @@ function renderNivel(nivel) {
         listaEl.appendChild(pill);
     });
 
-    // O botão de Desafio Final só destrava quando TODAS as lições desse nível estiverem concluídas. Por enquanto, como ainda não temos o
-    // progresso do usuário ligado ele fica sempre travado, tem que trocar essa condição depois.
-    const todasDesbloqueadas = licoes.every((l) => !l.bloqueada);
-    const btnDesafio = document.getElementById("btn-desafio-final");
-    if (todasDesbloqueadas && licoes.length > 0) {
-        // btnDesafio.disabled = false;
-    }
+    configurarDesafioFinal(nivel, desafio);
 
     requestAnimationFrame(desenharLinhas);
+}
+
+// Jogos que existem em niveis/jogos/ (nivel1.html ... nivel4.html), um por nível.
+// Só destrava quando todas as lições do nível estão concluídas: o backend já manda
+// "bloqueada" na lição do desafio (ela só abre depois da anterior).
+function configurarDesafioFinal(nivel, desafio) {
+    const btn = document.getElementById("btn-desafio-final");
+    const icone = btn.querySelector(".cadeado-inline");
+
+    if (!desafio) {
+        // Nível sem desafio final cadastrado: não faz sentido mostrar o botão.
+        btn.hidden = true;
+        return;
+    }
+    if (desafio.bloqueada) {
+        btn.disabled = true;
+        btn.title = "Conclua todas as lições do nível para liberar";
+        return;
+    }
+    btn.disabled = false;
+    btn.title = "Jogar o desafio final";
+    if (icone) icone.textContent = "sports_esports";
+    btn.addEventListener("click", () => {
+        window.location.href = `jogos/nivel${nivel.ordem}.html?levelId=${nivel.id}`;
+    });
 }
 
 function desenharLinhas() {

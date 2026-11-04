@@ -669,3 +669,106 @@ progress::-webkit-progress-value {
     text-decoration: none;
     color: inherit;
 }
+
+/* --- Foto de perfil: botão de trocar, mensagem de status e remover --- */
+
+.avatar-editar {
+    position: absolute;
+    right: 19px;
+    bottom: 19px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 3px solid var(--branco);
+    background: var(--cor-principal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    z-index: 10;
+    box-shadow: 0 2px 8px rgba(38, 33, 92, 0.35);
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.avatar-editar:hover:not(:disabled) {
+    background: var(--cor-escura);
+    transform: scale(1.08);
+}
+
+.avatar-editar:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.avatar-editar:focus-visible,
+.avatar-remover:focus-visible {
+    outline: 3px solid var(--cor-escura);
+    outline-offset: 2px;
+}
+
+.avatar-editar .material-symbols-outlined {
+    font-size: 1.4rem;
+    color: var(--branco);
+}
+
+.avatar-status {
+    min-height: 1.3rem;
+    margin-top: 0.4rem;
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: var(--cor-escura);
+}
+
+.avatar-status.erro {
+    color: #c0394f;
+}
+
+.avatar-remover {
+    margin-top: 0.2rem;
+    background: none;
+    border: none;
+    color: var(--cor-principal);
+    text-decoration: underline;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+/* --- Responsivo extra do perfil --- */
+
+@media (max-width: 480px) {
+    .avatar {
+        padding: 24px 16px 16px;
+    }
+
+    .avatar-editar {
+        right: 6px;
+        bottom: 6px;
+        width: 38px;
+        height: 38px;
+    }
+
+    .cardizinhos {
+        gap: 0.5rem;
+        padding: 0;
+    }
+
+    .card-pequeno .numero {
+        font-size: 1.3rem;
+    }
+
+    .card-pequeno .descricao-numero {
+        font-size: 0.8rem;
+    }
+
+    .esse {
+        font-size: 1rem;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .container {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+}

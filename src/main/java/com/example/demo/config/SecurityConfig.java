@@ -30,7 +30,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.FORWARD).permitAll()
                         // Só os endpoints que usam o usuário logado exigem login (senão dava NullPointerException)
                         .requestMatchers(HttpMethod.GET, "/usuarios/me").authenticated()
-                        .requestMatchers("/usuarios/{id}", "/usuarios/{id}/seguranca").authenticated()
+                        .requestMatchers("/usuarios/{id}", "/usuarios/{id}/seguranca", "/usuarios/{id}/avatar").authenticated()
                         .anyRequest().permitAll()
                 )
                 // Sem login -> 401 em vez de redirecionar para a página de login (o front usa fetch)

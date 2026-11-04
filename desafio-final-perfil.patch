@@ -1,0 +1,1632 @@
+diff -ruN a/src/main/java/com/example/demo/config/DesafioFinalInicializador.java b/src/main/java/com/example/demo/config/DesafioFinalInicializador.java
+--- a/src/main/java/com/example/demo/config/DesafioFinalInicializador.java	1970-01-01 00:00:00.000000000 +0000
++++ b/src/main/java/com/example/demo/config/DesafioFinalInicializador.java	2026-11-04 10:36:36.833737596 +0000
+@@ -0,0 +1,71 @@
++package com.example.demo.config;
++
++import com.example.demo.model.Lesson;
++import com.example.demo.model.Level;
++import com.example.demo.repository.LessonRepository;
++import com.example.demo.repository.LevelRepository;
++import lombok.RequiredArgsConstructor;
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++import org.springframework.boot.ApplicationArguments;
++import org.springframework.boot.ApplicationRunner;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.stereotype.Component;
++
++import java.util.List;
++import java.util.Objects;
++
++/**
++ * Classe nova: garante que cada nível que tem jogo (static/niveis/jogos/nivelN.html) tenha uma
++ * Lesson marcada com desafioFinal = true. O jogo grava o resultado nessa lição pelo mesmo
++ * POST /api/progress das outras lições, e com isso XP, medalhas e desbloqueio do próximo nível
++ * funcionam sem endpoint novo. Roda no start e é idempotente (não duplica); fica em config
++ * porque, como o MedalhaServices.criarMedalhasPadrao, só prepara dados que a aplicação precisa.
++ */
++@Component
++@RequiredArgsConstructor
++public class DesafioFinalInicializador implements ApplicationRunner {
++
++    private static final Logger log = LoggerFactory.getLogger(DesafioFinalInicializador.class);
++    private static final int XP_DESAFIO_FINAL = 100;
++
++    private final LevelRepository levelRepository;
++    private final LessonRepository lessonRepository;
++
++    @Override
++    public void run(ApplicationArguments args) {
++        try {
++            List<Lesson> todas = lessonRepository.findAll();
++            for (Level nivel : levelRepository.findAll()) {
++                if (nivel.getOrdem() == null || !existeJogo(nivel.getOrdem())) continue;
++
++                List<Lesson> doNivel = todas.stream()
++                        .filter(l -> l.getLevel() != null && Objects.equals(l.getLevel().getId(), nivel.getId()))
++                        .toList();
++                if (doNivel.stream().anyMatch(Lesson::isDesafioFinal)) continue;
++
++                int proximaOrdem = doNivel.stream()
++                        .map(Lesson::getOrdem)
++                        .filter(Objects::nonNull)
++                        .max(Integer::compare)
++                        .orElse(0) + 1;
++
++                Lesson desafio = new Lesson();
++                desafio.setTitulo("Desafio final");
++                desafio.setOrdem(proximaOrdem);
++                desafio.setXpTotal(XP_DESAFIO_FINAL);
++                desafio.setDesafioFinal(true);
++                desafio.setLevel(nivel);
++                lessonRepository.save(desafio);
++                log.info("Desafio final criado para o nível {}", nivel.getOrdem());
++            }
++        } catch (RuntimeException e) {
++            // Não derruba a aplicação: no pior caso o botão do desafio fica travado no front.
++            log.warn("Não foi possível preparar os desafios finais: {}", e.getMessage());
++        }
++    }
++
++    private boolean existeJogo(int ordemDoNivel) {
++        return new ClassPathResource("static/niveis/jogos/nivel" + ordemDoNivel + ".html").exists();
++    }
++}
+diff -ruN a/src/main/java/com/example/demo/config/SecurityConfig.java b/src/main/java/com/example/demo/config/SecurityConfig.java
+--- a/src/main/java/com/example/demo/config/SecurityConfig.java	2026-11-04 10:36:35.639968278 +0000
++++ b/src/main/java/com/example/demo/config/SecurityConfig.java	2026-11-04 10:36:36.833660378 +0000
+@@ -30,7 +30,7 @@
+                         .dispatcherTypeMatchers(DispatcherType.FORWARD).permitAll()
+                         // Só os endpoints que usam o usuário logado exigem login (senão dava NullPointerException)
+                         .requestMatchers(HttpMethod.GET, "/usuarios/me").authenticated()
+-                        .requestMatchers("/usuarios/{id}", "/usuarios/{id}/seguranca").authenticated()
++                        .requestMatchers("/usuarios/{id}", "/usuarios/{id}/seguranca", "/usuarios/{id}/avatar").authenticated()
+                         .anyRequest().permitAll()
+                 )
+                 // Sem login -> 401 em vez de redirecionar para a página de login (o front usa fetch)
+diff -ruN a/src/main/java/com/example/demo/controller/ProgressController.java b/src/main/java/com/example/demo/controller/ProgressController.java
+--- a/src/main/java/com/example/demo/controller/ProgressController.java	2026-11-04 10:36:35.640144667 +0000
++++ b/src/main/java/com/example/demo/controller/ProgressController.java	2026-11-04 10:36:36.834126631 +0000
+@@ -3,6 +3,7 @@
+ import com.example.demo.dto.ProgressRequestDTO;
+ import com.example.demo.excessoes.ResourceNotFoundException;
+ import com.example.demo.medalha.MedalhaServices;
++import com.example.demo.ofensiva.OfensivaService;
+ import com.example.demo.model.Lesson;
+ import com.example.demo.model.Level;
+ import com.example.demo.repository.LessonRepository;
+@@ -29,6 +30,7 @@
+     private final LevelRepository levelRepository;
+     private final UsuarioRepository usuarioRepository;
+     private final MedalhaServices medalhaServices;
++    private final OfensivaService ofensivaService;
+ 
+     /** Resumo do desempenho do usuário; a tela de conquistas usa para mostrar o % de acertos. */
+     public record ResumoProgressoResponse(int licoesConcluidas, int totalAcertos, int totalPerguntas, int ofensiva) {}
+@@ -53,33 +55,80 @@
+         Lesson licao = lessonRepository.findById(dto.getLessonId())
+                 .orElseThrow(() -> new ResourceNotFoundException("Lição não encontrada"));
+ 
+-        // Lição já concluída: é só revisão, não grava de novo nem soma XP.
+-        if (progressoRepository.existsByUsuario_IdAndLessonId(usuarioId, licao.getId())) {
+-            return ResponseEntity.ok().build();
++        if (licao.isDesafioFinal()) {
++            // Desafio final (jogo): pode ser jogado de novo, mas só grava se o resultado melhorar.
++            int total = dto.getTotalPerguntas() == null ? 0 : Math.max(0, dto.getTotalPerguntas());
++            int acertos = dto.getTotalAcertos() == null ? 0 : Math.max(0, Math.min(dto.getTotalAcertos(), total));
++            if (!salvarDesafioFinal(usuario, licao, acertos, total)) {
++                return ResponseEntity.ok().build();
++            }
++            medalhaServices.avaliarMedalhaDeJogoFinal(usuarioId, acertos, total);
++        } else {
++            // Lição já concluída: é só revisão, não grava de novo nem soma XP.
++            if (progressoRepository.existsByUsuario_IdAndLessonId(usuarioId, licao.getId())) {
++                return ResponseEntity.ok().build();
++            }
++            gravarProgresso(usuario, licao, dto.getXpGanho(), dto.getTotalAcertos(), dto.getTotalPerguntas());
+         }
+ 
++        // Fez atividade hoje: atualiza ofensiva guardada no usuário (maior ofensiva, última atividade).
++        ofensivaService.registrarAtividade(usuarioId, OfensivaService.ZONA);
++
++        // Medalhas
++        medalhaServices.avaliarPrimeiraMissao(usuarioId);
++        medalhaServices.avaliarOfensiva(usuarioId);
++        avaliarSeNivelFoiCompletado(usuarioId, licao);
++
++        return ResponseEntity.ok().build();
++    }
++
++    /** Grava o resultado da lição e soma o XP no total do usuário (o perfil lê usuario.xpTotal). */
++    private void gravarProgresso(Usuario usuario, Lesson licao, Integer xp, Integer acertos, Integer perguntas) {
+         UserLessonProgress progresso = new UserLessonProgress();
+         progresso.setUsuario(usuario);
+         progresso.setLessonId(licao.getId());
+-        progresso.setXpGanho(dto.getXpGanho());
+-        progresso.setTotalAcertos(dto.getTotalAcertos());
+-        progresso.setTotalPerguntas(dto.getTotalPerguntas());
+-        progresso.setConcluidoEm(LocalDateTime.now());
++        progresso.setXpGanho(xp);
++        progresso.setTotalAcertos(acertos);
++        progresso.setTotalPerguntas(perguntas);
++        progresso.setConcluidoEm(LocalDateTime.now(OfensivaService.ZONA));
+         progressoRepository.save(progresso);
+-         // Soma o XP da lição no total do usuário (o perfil lê usuario.xpTotal).
+-        int xpGanho = dto.getXpGanho() == null ? 0 : dto.getXpGanho();
+-        usuario.setXpTotal(usuario.getXpTotal() + xpGanho);
++
++        usuario.setXpTotal(usuario.getXpTotal() + (xp == null ? 0 : xp));
+         usuarioRepository.save(usuario);
++    }
+ 
+-        // Medalhas
+-        medalhaServices.avaliarPrimeiraMissao(usuarioId);
+-        medalhaServices.avaliarOfensiva(usuarioId);
+-        if (licao.isDesafioFinal() && dto.getTotalAcertos() != null && dto.getTotalPerguntas() != null) {
+-            medalhaServices.avaliarMedalhaDeJogoFinal(usuarioId, dto.getTotalAcertos(), dto.getTotalPerguntas());
++    /**
++     * Desafio final: a primeira vez grava; nas próximas só atualiza se o aproveitamento for maior
++     * (e soma apenas a diferença de XP, então jogar de novo não rende XP em dobro).
++     * O XP é calculado aqui, proporcional aos acertos, e não vem do navegador.
++     * Retorna true se gravou algo.
++     */
++    private boolean salvarDesafioFinal(Usuario usuario, Lesson licao, int acertos, int total) {
++        if (total <= 0) return false; // resultado inválido
++
++        int xpDoDesafio = licao.getXpTotal() == null ? 0 : licao.getXpTotal();
++        int xp = Math.round(xpDoDesafio * acertos / (float) total);
++
++        UserLessonProgress anterior = progressoRepository
++                .findTopByUsuario_IdAndLessonIdOrderByConcluidoEmDesc(usuario.getId(), licao.getId());
++        if (anterior == null) {
++            gravarProgresso(usuario, licao, xp, acertos, total);
++            return true;
+         }
+-        avaliarSeNivelFoiCompletado(usuarioId, licao);
+ 
+-        return ResponseEntity.ok().build();
++        double novoAproveitamento = acertos * 100.0 / total;
++        if (novoAproveitamento <= anterior.calcularAproveitamento()) return false; // não melhorou
++
++        int xpAnterior = anterior.getXpGanho() == null ? 0 : anterior.getXpGanho();
++        anterior.setXpGanho(xp);
++        anterior.setTotalAcertos(acertos);
++        anterior.setTotalPerguntas(total);
++        anterior.setConcluidoEm(LocalDateTime.now(OfensivaService.ZONA));
++        progressoRepository.save(anterior);
++
++        usuario.setXpTotal(usuario.getXpTotal() + Math.max(0, xp - xpAnterior));
++        usuarioRepository.save(usuario);
++        return true;
+     }
+ 
+     private void avaliarSeNivelFoiCompletado(Long usuarioId, Lesson licaoConcluida) {
+diff -ruN a/src/main/java/com/example/demo/excessoes/GlobalExceptionHandler.java b/src/main/java/com/example/demo/excessoes/GlobalExceptionHandler.java
+--- a/src/main/java/com/example/demo/excessoes/GlobalExceptionHandler.java	2026-11-04 10:36:35.640513895 +0000
++++ b/src/main/java/com/example/demo/excessoes/GlobalExceptionHandler.java	2026-11-04 10:36:36.834787901 +0000
+@@ -12,6 +12,7 @@
+ import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.RestControllerAdvice;
+ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
++import org.springframework.web.multipart.MaxUploadSizeExceededException;
+ import jakarta.servlet.http.HttpServletRequest;
+ import java.util.List;
+ import java.util.NoSuchElementException;
+@@ -128,6 +129,19 @@
+         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+     }
+ 
++    /** Upload maior que o limite do application.properties (foto de perfil): 413 com mensagem para a tela. */
++    @ExceptionHandler(MaxUploadSizeExceededException.class)
++    public ResponseEntity<ApiResponse> handleUploadGrande(
++            MaxUploadSizeExceededException ex,
++            HttpServletRequest request) {
++        ApiResponse response = new ApiResponse(
++                HttpStatus.PAYLOAD_TOO_LARGE.value(),
++                "A imagem deve ter no máximo 2 MB",
++                request.getRequestURI()
++        );
++        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(response);
++    }
++
+     @ExceptionHandler(DataIntegrityViolationException.class)
+     public ResponseEntity<ApiResponse> handleDataIntegrity(
+             DataIntegrityViolationException ex,
+diff -ruN a/src/main/java/com/example/demo/medalha/MedalhaServices.java b/src/main/java/com/example/demo/medalha/MedalhaServices.java
+--- a/src/main/java/com/example/demo/medalha/MedalhaServices.java	2026-11-04 10:36:35.641023250 +0000
++++ b/src/main/java/com/example/demo/medalha/MedalhaServices.java	2026-11-04 10:36:36.835612148 +0000
+@@ -1,6 +1,7 @@
+ package com.example.demo.medalha;
+ 
+ import com.example.demo.excessoes.ResourceNotFoundException;
++import com.example.demo.ofensiva.OfensivaService;
+ import com.example.demo.user.UserLessonProgress;
+ import com.example.demo.user.UserLessonProgressRepository;
+ import com.example.demo.user.UsuarioRepository;
+@@ -149,7 +150,8 @@
+                 .map(d -> d.toLocalDate())
+                 .collect(Collectors.toSet());
+ 
+-        LocalDate dia = dias.contains(LocalDate.now()) ? LocalDate.now() : LocalDate.now().minusDays(1);
++        LocalDate hoje = LocalDate.now(OfensivaService.ZONA);
++        LocalDate dia = dias.contains(hoje) ? hoje : hoje.minusDays(1);
+         int seguidos = 0;
+         while (dias.contains(dia)) {
+             seguidos++;
+diff -ruN a/src/main/java/com/example/demo/ofensiva/OfensivaService.java b/src/main/java/com/example/demo/ofensiva/OfensivaService.java
+--- a/src/main/java/com/example/demo/ofensiva/OfensivaService.java	2026-11-04 10:36:35.693067935 +0000
++++ b/src/main/java/com/example/demo/ofensiva/OfensivaService.java	2026-11-04 10:36:36.837138587 +0000
+@@ -12,6 +12,9 @@
+ @Service
+ public class OfensivaService {
+ 
++    /** Fuso usado em tudo que é "dia" (ofensiva, progresso). Sem isso o servidor em UTC virava o dia às 21h. */
++    public static final ZoneId ZONA = ZoneId.of("America/Sao_Paulo");
++
+     @Autowired
+     private UsuarioRepository usuarioRepository;
+ 
+diff -ruN a/src/main/java/com/example/demo/user/AvatarServices.java b/src/main/java/com/example/demo/user/AvatarServices.java
+--- a/src/main/java/com/example/demo/user/AvatarServices.java	1970-01-01 00:00:00.000000000 +0000
++++ b/src/main/java/com/example/demo/user/AvatarServices.java	2026-11-04 10:36:36.837086837 +0000
+@@ -0,0 +1,163 @@
++package com.example.demo.user;
++
++import com.example.demo.excessoes.ResourceNotFoundException;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.stereotype.Service;
++import org.springframework.web.multipart.MultipartFile;
++import software.amazon.awssdk.core.ResponseBytes;
++import software.amazon.awssdk.core.sync.RequestBody;
++import software.amazon.awssdk.services.s3.S3Client;
++import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
++import software.amazon.awssdk.services.s3.model.GetObjectRequest;
++import software.amazon.awssdk.services.s3.model.GetObjectResponse;
++import software.amazon.awssdk.services.s3.model.PutObjectRequest;
++import software.amazon.awssdk.services.s3.model.S3Exception;
++
++import java.io.IOException;
++
++/**
++ * Classe nova: foto de perfil guardada no bucket do Supabase (o S3Client já existia no S3Config,
++ * mas ninguém usava). Ficou separada do UsuarioServices porque aqui o dado vai para um
++ * armazenamento externo, e no UsuarioServices vai para o banco.
++ * No banco fica só a chave do arquivo (Usuario.avatarChave).
++ */
++@Service
++public class AvatarServices {
++
++    private static final long TAMANHO_MAXIMO = 2L * 1024 * 1024; // 2 MB
++
++    /** Imagem já lida do bucket, pronta para o controller devolver. */
++    public record Avatar(byte[] bytes, String contentType) {}
++
++    private final S3Client s3Client;
++    private final UsuarioServices usuarioServices;
++    private final UsuarioRepository usuarioRepository;
++    private final String bucket;
++
++    public AvatarServices(S3Client s3Client,
++                          UsuarioServices usuarioServices,
++                          UsuarioRepository usuarioRepository,
++                          @Value("${supabase.storage.bucket}") String bucket) {
++        this.s3Client = s3Client;
++        this.usuarioServices = usuarioServices;
++        this.usuarioRepository = usuarioRepository;
++        this.bucket = bucket;
++    }
++
++    /** Envia a foto para o bucket, aponta o usuário para ela e apaga a foto anterior. */
++    public Usuario salvar(Long id, MultipartFile arquivo, String emailAutenticado) {
++        Usuario usuario = usuarioServices.buscarDoUsuario(id, emailAutenticado);
++
++        if (arquivo == null || arquivo.isEmpty()) {
++            throw new IllegalArgumentException("Envie uma imagem");
++        }
++        if (arquivo.getSize() > TAMANHO_MAXIMO) {
++            throw new IllegalArgumentException("A imagem deve ter no máximo 2 MB");
++        }
++
++        byte[] bytes;
++        try {
++            bytes = arquivo.getBytes();
++        } catch (IOException e) {
++            throw new IllegalArgumentException("Não foi possível ler a imagem");
++        }
++
++        // O tipo vem dos primeiros bytes do arquivo, não do Content-Type (que o navegador/cliente pode forjar).
++        String tipo = detectarTipo(bytes);
++        if (tipo == null) {
++            throw new IllegalArgumentException("Formato inválido. Use PNG, JPG, WEBP ou GIF");
++        }
++
++        String chaveAntiga = usuario.getAvatarChave();
++        // Chave nova a cada envio: o endereço muda e o navegador nunca mostra a foto antiga do cache.
++        String chaveNova = "usuarios/" + id + "/avatar-" + System.currentTimeMillis() + "." + extensao(tipo);
++
++        s3Client.putObject(
++                PutObjectRequest.builder().bucket(bucket).key(chaveNova).contentType(tipo).build(),
++                RequestBody.fromBytes(bytes));
++
++        usuario.setAvatarChave(chaveNova);
++        Usuario salvo = usuarioRepository.save(usuario);
++
++        apagarSemFalhar(chaveAntiga);
++        return salvo;
++    }
++
++    /** Lê a foto do usuário logado no bucket. 404 se ele não tem foto. */
++    public Avatar buscar(Long id, String emailAutenticado) {
++        Usuario usuario = usuarioServices.buscarDoUsuario(id, emailAutenticado);
++        String chave = usuario.getAvatarChave();
++        if (chave == null) {
++            throw new ResourceNotFoundException("Usuário sem foto de perfil");
++        }
++        try {
++            ResponseBytes<GetObjectResponse> objeto = s3Client.getObjectAsBytes(
++                    GetObjectRequest.builder().bucket(bucket).key(chave).build());
++            String tipo = objeto.response().contentType();
++            return new Avatar(objeto.asByteArray(), tipo != null ? tipo : "image/jpeg");
++        } catch (S3Exception e) {
++            if (e.statusCode() == 404) {
++                throw new ResourceNotFoundException("Foto de perfil não encontrada");
++            }
++            throw e;
++        }
++    }
++
++    /** Remove a foto (bucket + banco); o perfil volta a mostrar a imagem padrão. */
++    public void remover(Long id, String emailAutenticado) {
++        Usuario usuario = usuarioServices.buscarDoUsuario(id, emailAutenticado);
++        String chave = usuario.getAvatarChave();
++        if (chave == null) {
++            return;
++        }
++        usuario.setAvatarChave(null);
++        usuarioRepository.save(usuario);
++        apagarSemFalhar(chave);
++    }
++
++    /** Apaga um arquivo do bucket sem nunca lançar erro (usado ao trocar a foto e ao excluir a conta). */
++    public void apagarArquivo(String chave) {
++        apagarSemFalhar(chave);
++    }
++
++    // Apagar a foto velha é só limpeza: se falhar, o envio da nova não pode falhar junto.
++    private void apagarSemFalhar(String chave) {
++        if (chave == null) {
++            return;
++        }
++        try {
++            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(chave).build());
++        } catch (RuntimeException e) {
++            System.err.println("Não foi possível apagar a foto antiga " + chave + ": " + e.getMessage());
++        }
++    }
++
++    /** Reconhece PNG, JPEG, GIF e WEBP pelos bytes iniciais. Devolve null se não for nenhum deles. */
++    static String detectarTipo(byte[] b) {
++        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G'
++                && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A) {
++            return "image/png";
++        }
++        if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
++            return "image/jpeg";
++        }
++        if (b.length >= 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8'
++                && (b[4] == '7' || b[4] == '9') && b[5] == 'a') {
++            return "image/gif";
++        }
++        if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
++                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') {
++            return "image/webp";
++        }
++        return null;
++    }
++
++    private static String extensao(String tipo) {
++        return switch (tipo) {
++            case "image/png" -> "png";
++            case "image/gif" -> "gif";
++            case "image/webp" -> "webp";
++            default -> "jpg";
++        };
++    }
++}
+diff -ruN a/src/main/java/com/example/demo/user/Usuario.java b/src/main/java/com/example/demo/user/Usuario.java
+--- a/src/main/java/com/example/demo/user/Usuario.java	2026-11-04 10:36:35.692436050 +0000
++++ b/src/main/java/com/example/demo/user/Usuario.java	2026-11-04 10:36:36.836696968 +0000
+@@ -63,4 +63,8 @@
+     private LocalDate ultimaAtividade;
+     private int ofensivaAtual;
+     private int maiorOfensiva;
++
++    // Caminho da foto de perfil no bucket do Supabase (ex.: usuarios/7/avatar-1730000000000.jpg).
++    // null = usuário sem foto; o front mostra a imagem padrão.
++    private String avatarChave;
+ }
+diff -ruN a/src/main/java/com/example/demo/user/UsuarioController.java b/src/main/java/com/example/demo/user/UsuarioController.java
+--- a/src/main/java/com/example/demo/user/UsuarioController.java	2026-11-04 10:36:35.692492112 +0000
++++ b/src/main/java/com/example/demo/user/UsuarioController.java	2026-11-04 10:36:36.836836869 +0000
+@@ -6,13 +6,17 @@
+ import jakarta.servlet.http.HttpSession;
+ import jakarta.validation.Valid;
+ import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.http.CacheControl;
+ import org.springframework.http.HttpStatus;
++import org.springframework.http.MediaType;
+ import org.springframework.http.ResponseEntity;
+ import org.springframework.security.core.Authentication;
+ import org.springframework.security.core.context.SecurityContextHolder;
+ import org.springframework.web.bind.annotation.*;
++import org.springframework.web.multipart.MultipartFile;
+ 
+ import java.time.ZoneId;
++import java.util.concurrent.TimeUnit;
+ 
+ @RestController
+ @RequestMapping("/usuarios")
+@@ -30,6 +34,9 @@
+     @Autowired
+     private UsuarioRepository usuarioRepository;
+ 
++    @Autowired
++    private AvatarServices avatarServices;
++
+     /** Tela de segurança: senha atual obrigatória; novaSenha e novoEmail são opcionais (pelo menos um). */
+     public record AtualizarSegurancaRequest(String senha, String novaSenha, String novoEmail) {}
+ 
+@@ -75,13 +82,40 @@
+         return usuario;
+     }
+ 
++    /** Foto de perfil: recebe o arquivo (campo "arquivo"), guarda no bucket e devolve o usuário atualizado. */
++    @PostMapping(value = "/{id}/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
++    public ResponseEntity<Usuario> enviarAvatar(@PathVariable Long id,
++                                                @RequestParam("arquivo") MultipartFile arquivo,
++                                                Authentication authentication) {
++        return ResponseEntity.ok(avatarServices.salvar(id, arquivo, authentication.getName()));
++    }
++
++    /** Devolve a imagem da foto de perfil (o <img> do perfil aponta direto para cá). */
++    @GetMapping("/{id}/avatar")
++    public ResponseEntity<byte[]> buscarAvatar(@PathVariable Long id, Authentication authentication) {
++        AvatarServices.Avatar avatar = avatarServices.buscar(id, authentication.getName());
++        return ResponseEntity.ok()
++                .contentType(MediaType.parseMediaType(avatar.contentType()))
++                // O endereço muda a cada foto nova (avatarChave), então pode ficar um tempo no cache do navegador.
++                .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
++                .body(avatar.bytes());
++    }
++
++    @DeleteMapping("/{id}/avatar")
++    public ResponseEntity<Void> removerAvatar(@PathVariable Long id, Authentication authentication) {
++        avatarServices.remover(id, authentication.getName());
++        return ResponseEntity.noContent().build();
++    }
++
+     @DeleteMapping("/{id}")
+     @ResponseStatus(HttpStatus.NO_CONTENT)
+     public void deletarUsuario(@PathVariable Long id,
+                                @RequestBody ExcluirContaRequest req,
+                                Authentication authentication,
+                                HttpServletRequest request) {
++        String chaveDaFoto = usuarioServices.buscarDoUsuario(id, authentication.getName()).getAvatarChave();
+         usuarioServices.deletar(id, req.senha(), req.motivo(), req.comentario(), authentication.getName());
++        avatarServices.apagarArquivo(chaveDaFoto); // só chega aqui se a senha estava certa e a conta foi apagada
+         encerrarSessao(request); // a conta não existe mais, então a sessão também acaba
+     }
+ 
+diff -ruN a/src/main/resources/application.properties b/src/main/resources/application.properties
+--- a/src/main/resources/application.properties	2026-11-04 10:36:35.693415566 +0000
++++ b/src/main/resources/application.properties	2026-11-04 10:36:36.837281776 +0000
+@@ -18,3 +18,7 @@
+ supabase.storage.access-key=3908455f41940796cb6cd4b30c510dd2
+ supabase.storage.secret-key=17605e1edf02eec630b49f16beace20e2d85f4a1c6980215d274ba10d36d8a1b
+ supabase.storage.bucket=avatars
++
++# upload da foto de perfil (o servidor também confere 2 MB)
++spring.servlet.multipart.max-file-size=3MB
++spring.servlet.multipart.max-request-size=3MB
+diff -ruN a/src/main/resources/static/niveis/css/nivel.css b/src/main/resources/static/niveis/css/nivel.css
+--- a/src/main/resources/static/niveis/css/nivel.css	2026-11-04 10:36:35.804119463 +0000
++++ b/src/main/resources/static/niveis/css/nivel.css	2026-11-04 10:36:36.958556326 +0000
+@@ -121,4 +121,8 @@
+ 
+ .cadeado-inline {
+     font-size: 1.3rem !important;
+-}
+\ No newline at end of file
++}
++/* o atributo hidden perde para display:flex acima; este garante que esconda de verdade */
++.desafio-final[hidden] {
++    display: none;
++}
+diff -ruN a/src/main/resources/static/niveis/jogos/desafio-final.css b/src/main/resources/static/niveis/jogos/desafio-final.css
+--- a/src/main/resources/static/niveis/jogos/desafio-final.css	1970-01-01 00:00:00.000000000 +0000
++++ b/src/main/resources/static/niveis/jogos/desafio-final.css	2026-11-04 10:36:36.957908725 +0000
+@@ -0,0 +1,50 @@
++/* Pedaços compartilhados pelos 4 jogos do desafio final (link de voltar e aviso de "resultado salvo"). */
++
++.voltar-nivel {
++    align-self: flex-start;
++    display: inline-flex;
++    align-items: center;
++    gap: 6px;
++    min-height: 44px;
++    padding: 8px 16px;
++    border-radius: 15px;
++    background: #eeedfe;
++    color: #26215c;
++    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
++    font-weight: 700;
++    font-size: 15px;
++    text-decoration: none;
++    box-shadow: 0 6px 16px #26215c35;
++    transition: 0.2s;
++}
++
++.voltar-nivel:hover {
++    background: #26215c;
++    color: #eeedfe;
++}
++
++.voltar-nivel:focus-visible {
++    outline: 3px solid #26215c;
++    outline-offset: 3px;
++}
++
++/* Aviso "Resultado enviado!" que aparece na tela final */
++.salvo {
++    min-height: 1.4em;
++    font-size: 14px;
++    font-weight: 600;
++    color: #5eead4;
++}
++
++.salvo.falhou {
++    color: #ffb347;
++}
++
++/* Na tela final clara do nível 3 o fundo é claro: cores mais escuras */
++#telaFinal .caixa .salvo {
++    color: #1d7a6b;
++}
++
++#telaFinal .caixa .salvo.falhou {
++    color: #b45309;
++}
+diff -ruN a/src/main/resources/static/niveis/jogos/desafio-final.js b/src/main/resources/static/niveis/jogos/desafio-final.js
+--- a/src/main/resources/static/niveis/jogos/desafio-final.js	1970-01-01 00:00:00.000000000 +0000
++++ b/src/main/resources/static/niveis/jogos/desafio-final.js	2026-11-04 10:36:36.957862860 +0000
+@@ -0,0 +1,119 @@
++// Liga os jogos do desafio final ao backend. Os 4 jogos (nivel1.html ... nivel4.html) usam este arquivo.
++//
++// Como funciona:
++//  - o nível do jogo vem do nome do arquivo (nivel2.html = nível 2);
++//  - GET /api/levels?usuarioId= devolve os níveis; a lição com desafioFinal = true é onde o resultado é gravado;
++//  - POST /api/progress?usuarioId= grava acertos/total. O XP é calculado no servidor e jogar de novo
++//    só atualiza se o resultado melhorar (o servidor confere);
++//  - o link "Voltar" aponta para a tela do nível (niveis/nivel.html?levelId=...).
++//
++// Nada aqui assume usuário 1: sem login, o jogo roda normal, só não salva.
++
++(function () {
++    const usuarioId = localStorage.getItem("userId");
++    const ordem = (location.pathname.match(/nivel(\d+)\.html/) || [])[1];
++    const levelIdDaUrl = new URLSearchParams(location.search).get("levelId");
++
++    let descoberta = null;
++
++    async function buscarJson(url) {
++        const res = await fetch(url);
++        if (!res.ok) throw new Error("HTTP " + res.status);
++        return res.json();
++    }
++
++    // Acha o nível deste jogo e a lição do desafio final dele (uma consulta só por página).
++    function descobrir() {
++        if (!descoberta) {
++            descoberta = (async () => {
++                if (!usuarioId) throw new Error("sem-login");
++                const niveis = await buscarJson(`/api/levels?usuarioId=${usuarioId}`);
++                const nivel = niveis.find((n) => String(n.ordem) === ordem);
++                if (!nivel) throw new Error("sem-nivel");
++                const licao = (nivel.licoes || []).find((l) => l.desafioFinal);
++                if (!licao) throw new Error("sem-desafio");
++                return { nivel, licao };
++            })();
++        }
++        return descoberta;
++    }
++
++    // Grava o resultado. Devolve { salvo, texto } (o texto é pra mostrar na tela).
++    async function registrar(resultado) {
++        try {
++            const { licao } = await descobrir();
++            if (licao.bloqueada) {
++                return { salvo: false, texto: "Conclua todas as lições do nível para registrar seu resultado no desafio final." };
++            }
++            const res = await fetch(`/api/progress?usuarioId=${usuarioId}`, {
++                method: "POST",
++                headers: { "Content-Type": "application/json" },
++                body: JSON.stringify({
++                    lessonId: licao.id,
++                    totalAcertos: resultado.acertos,
++                    totalPerguntas: resultado.total,
++                }),
++            });
++            if (!res.ok) throw new Error("HTTP " + res.status);
++            return { salvo: true, texto: "Resultado enviado! Seu melhor resultado fica salvo no perfil." };
++        } catch (e) {
++            if (e.message === "sem-login") {
++                return { salvo: false, texto: "Entre na sua conta para salvar o resultado." };
++            }
++            console.error("Falha ao salvar o desafio final:", e);
++            return { salvo: false, texto: "Não foi possível salvar o resultado agora." };
++        }
++    }
++
++    // Atalho: mostra "Salvando..." no elemento e troca pelo resultado quando o servidor responder.
++    async function registrarEm(idDoElemento, resultado) {
++        const el = document.getElementById(idDoElemento);
++        if (el) el.textContent = "Salvando resultado...";
++        const r = await registrar(resultado);
++        const alvo = document.getElementById(idDoElemento); // o jogo pode ter redesenhado a tela enquanto esperava
++        if (alvo) {
++            alvo.textContent = r.texto;
++            alvo.classList.toggle("falhou", !r.salvo);
++        }
++        return r;
++    }
++
++    // Arrastar na área do jogo move a nave; tocar atira (é o que o texto de ajuda dos jogos promete).
++    function controlarPorToque(canvas, largura, mover, atirar) {
++        let ativo = false;
++        const posicaoX = (e) => {
++            const r = canvas.getBoundingClientRect();
++            return ((e.clientX - r.left) / r.width) * largura;
++        };
++        canvas.addEventListener("pointerdown", (e) => {
++            ativo = true;
++            if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
++            mover(posicaoX(e));
++            atirar();
++        });
++        canvas.addEventListener("pointermove", (e) => {
++            if (ativo) mover(posicaoX(e));
++        });
++        ["pointerup", "pointercancel", "lostpointercapture"].forEach((nome) =>
++            canvas.addEventListener(nome, () => { ativo = false; }));
++    }
++
++    // Link "Voltar": vai para a tela do nível. Com ?levelId= na URL já aponta certo na hora;
++    // sem ele, descobre pelo backend.
++    function ligarVoltar() {
++        const link = document.getElementById("voltar-nivel");
++        if (!link) return;
++        if (levelIdDaUrl) {
++            link.href = `/niveis/nivel.html?levelId=${encodeURIComponent(levelIdDaUrl)}`;
++            return;
++        }
++        descobrir()
++            .then(({ nivel }) => { link.href = `/niveis/nivel.html?levelId=${nivel.id}`; })
++            .catch(() => { /* fica no link padrão (home) */ });
++    }
++
++    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligarVoltar);
++    else ligarVoltar();
++
++    window.DesafioFinal = { registrar, registrarEm, controlarPorToque };
++})();
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel1.css b/src/main/resources/static/niveis/jogos/nivel1.css
+--- a/src/main/resources/static/niveis/jogos/nivel1.css	2026-11-04 10:36:35.803352637 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel1.css	2026-11-04 10:36:36.957438979 +0000
+@@ -27,10 +27,12 @@
+ body {
+     margin: 0;
+     min-height: 100vh;
++    min-height: 100dvh;
+     display: flex;
+     justify-content: center;
+     align-items: center;
+     padding: 30px 20px;
++    padding-bottom: max(30px, env(safe-area-inset-bottom));
+     color: var(--roxo-dark);
+ }
+ 
+@@ -116,6 +118,9 @@
+ #wrap {
+     position: relative;
+     width: 100%;
++    width: min(100%, max(320px, calc((100vh - 360px) * 0.857)));
++    width: min(100%, max(320px, calc((100dvh - 360px) * 0.857)));
++    margin-inline: auto;
+     border-radius: 20px;
+     padding: 8px;
+     background: var(--off-white);
+@@ -136,8 +141,7 @@
+     position: absolute;
+     inset: 8px;
+     display: flex;
+-    align-items: center;
+-    justify-content: center;
++    overflow-y: auto;
+     background: #26215ce8;
+     border-radius: 15px;
+     padding: 25px;
+@@ -145,8 +149,10 @@
+     backdrop-filter: blur(5px);
+ }
+ 
+-#ov .box {
++/* no HTML é id="box" (antes o seletor era .box e o título ficava roxo escuro sobre fundo escuro) */
++#ov #box {
+     max-width: 500px;
++    margin: auto;
+     color: var(--off-white);
+ }
+ 
+@@ -250,7 +256,7 @@
+     background: var(--off-white);
+     padding: 35px;
+     border-radius: 22px;
+-    min-width: 320px;
++    width: 100%;
+     max-width: 500px;
+     box-shadow: 0 20px 50px #26215c70;
+     animation: entradaCard 0.5s ease-out;
+@@ -306,6 +312,15 @@
+         padding: 15px 10px;
+     }
+ 
++    #ov {
++        padding: 14px;
++    }
++
++    #ov p {
++        font-size: 14px;
++        margin-bottom: 14px;
++    }
++
+     #hud {
+         gap: 8px;
+     }
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel1.html b/src/main/resources/static/niveis/jogos/nivel1.html
+--- a/src/main/resources/static/niveis/jogos/nivel1.html	2026-11-04 10:36:35.803400845 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel1.html	2026-11-04 10:36:36.957502628 +0000
+@@ -3,14 +3,16 @@
+ 
+ <head>
+     <meta charset="utf-8">
+-    <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
++    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+     <title>Invasores Digitais</title>
+     <link rel="stylesheet" href="nivel1.css">
++    <link rel="stylesheet" href="desafio-final.css">
+ 
+ </head>
+ 
+ <body>
+     <div id="app">
++        <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+         <div id="hud">
+             <div id="shields"></div>
+             <div id="score"></div>
+@@ -23,6 +25,7 @@
+             </div>
+         </div>
+     </div>
++    <script src="desafio-final.js"></script>
+     <script src="nivel1.js"></script>
+ </body>
+ 
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel1.js b/src/main/resources/static/niveis/jogos/nivel1.js
+--- a/src/main/resources/static/niveis/jogos/nivel1.js	2026-11-04 10:36:35.803460472 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel1.js	2026-11-04 10:36:36.957518321 +0000
+@@ -186,7 +186,9 @@
+ }
+ function end(win) {
+     const n = st.hit;
+-    show(`<h2>${win ? 'Nível 1 concluído!' : 'Sistema comprometido'}</h2><p>Você identificou <b>${n} de ${Q.length}</b> invasores.<br>${n >= 8 ? 'Você domina os tipos de invasores.' : 'Revise os tipos de invasores e tente de novo.'}</p>`, 'Jogar de novo', start);
++    show(`<h2>${win ? 'Nível 1 concluído!' : 'Sistema comprometido'}</h2><p>Você identificou <b>${n} de ${Q.length}</b> invasores.<br>${n >= 8 ? 'Você domina os tipos de invasores.' : 'Revise os tipos de invasores e tente de novo.'}</p><p id="salvo" class="salvo"></p>`, 'Jogar de novo', start);
++    // Vitória (chegou ao fim com pelo menos um escudo): grava o resultado no desafio final do nível 1.
++    if (win) DesafioFinal.registrarEm('salvo', { acertos: n, total: Q.length });
+ }
+ function fire() {
+     if (!st || !st.run || st.bul) return;
+@@ -272,4 +274,9 @@
+ addEventListener('keyup', e => { if (st) st.keys[e.key] = false });
+ 
+ 
++// Arrastar na tela move a nave e tocar atira (como diz o texto da tela inicial)
++DesafioFinal.controlarPorToque(cv, W,
++    x => { if (st) st.tx = Math.max(20, Math.min(W - 20, x)); },
++    () => { if (st && st.run) fire(); });
++
+ intro(); loop();
+\ No newline at end of file
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel2.css b/src/main/resources/static/niveis/jogos/nivel2.css
+--- a/src/main/resources/static/niveis/jogos/nivel2.css	2026-11-04 10:36:35.803532318 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel2.css	2026-11-04 10:36:36.957535626 +0000
+@@ -24,6 +24,7 @@
+ body {
+   margin: 0;
+   min-height: 100vh;
++  min-height: 100dvh;
+   display: flex;
+   justify-content: center;
+   align-items: center;
+@@ -99,6 +100,9 @@
+ 
+ #wrap {
+   position: relative;
++  width: min(100%, max(320px, calc((100vh - 270px) * 1.667)));
++  width: min(100%, max(320px, calc((100dvh - 270px) * 1.667)));
++  margin-inline: auto;
+   border-radius: 20px;
+   padding: 8px;
+   background: var(--off);
+@@ -262,7 +266,7 @@
+   position: fixed;
+   inset: 0;
+   display: none;
+-  align-items: center;
++  align-items: safe center;
+   justify-content: center;
+   padding: 20px;
+   background: #26215cee;
+@@ -276,6 +280,7 @@
+   background: var(--off);
+   padding: 30px;
+   border-radius: 22px;
++  width: 100%;
+   max-width: 520px;
+   box-shadow: 0 20px 50px #26215c70;
+   animation: ent 0.5s ease-out;
+@@ -305,6 +310,14 @@
+ }
+ 
+ @media (max-width: 600px) {
++  #ov {
++    padding: 12px;
++  }
++
++  .caixa {
++    padding: 22px 18px;
++  }
++
+   .grid {
+     grid-template-columns: 1fr;
+   }
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel2.html b/src/main/resources/static/niveis/jogos/nivel2.html
+--- a/src/main/resources/static/niveis/jogos/nivel2.html	2026-11-04 10:36:35.803576006 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel2.html	2026-11-04 10:36:36.957592268 +0000
+@@ -6,10 +6,12 @@
+     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+     <title>Cyber Raids: Defesa Digital</title>
+     <link rel="stylesheet" href="nivel2.css">
++    <link rel="stylesheet" href="desafio-final.css">
+ </head>
+ 
+ <body>
+     <div id="app">
++        <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+         <div id="hud">
+             <div class="hb" id="hr"></div>
+             <div class="hb" id="hw"></div>
+@@ -28,6 +30,7 @@
+         <div class="caixa" id="cf"></div>
+     </div>
+ 
++    <script src="desafio-final.js"></script>
+     <script src="nivel2.js"></script>
+ </body>
+ 
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel2.js b/src/main/resources/static/niveis/jogos/nivel2.js
+--- a/src/main/resources/static/niveis/jogos/nivel2.js	2026-11-04 10:36:35.803646301 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel2.js	2026-11-04 10:36:36.957606174 +0000
+@@ -235,6 +235,7 @@
+   q = [],
+   px = W / 2,
+   pf = 0,
++  quizOk = 0,
+   ans1 = 0,
+   last = 0,
+   mt,
+@@ -312,6 +313,7 @@
+ function novo() {
+   score = 0;
+   prog = 0;
++  quizOk = 0;
+   mode = "intro";
+   ov(
+     `<h2>Missão: rastros digitais</h2><p>Antes da batalha, entenda como os criminosos escolhem seus alvos:</p><div class=grid><div class=card><b>Big Data e mineração de dados</b>Análise de enormes volumes de dados para achar padrões. Pessoas de má-fé usam isso para captar informações pessoais.</div><div class=card><b>Engenharia social</b>Manipula pessoas de boa-fé explorando confiança, medo ou curiosidade, não falhas técnicas.</div><div class=card><b>Mergulho no lixo</b>Busca de documentos, senhas, pendrives e HDs descartados.</div><div class=card><b>Rastros digitais</b>Dados pequenos de redes sociais e registros online, quando agrupados, formam perfis completos.</div></div>` +
+@@ -453,7 +455,10 @@
+       b.textContent = "✖ " + b.textContent;
+     }
+   });
+-  if (ok) score += 100;
++  if (ok) {
++    score += 100;
++    quizOk++; // acertos do desafio de conhecimento: é o que vale no desafio final do perfil
++  }
+   $("#fb").innerHTML =
+     (ok ? "<b>Correto!</b> +100 pontos. " : "<b>Resposta incorreta.</b> ") +
+     Q.f;
+@@ -465,8 +470,10 @@
+   hov();
+   $("#telaFinal").style.display = "flex";
+   $("#cf").innerHTML =
+-    `<h1>Missão cumprida!</h1><p>Você defendeu o sistema das sete raids: phishing, scareware, worms, spyware, trojan, ransomware e backdoor.</p><p><b>Pontuação final: ${score}</b></p><p>Lembre-se: desconfie de mensagens e links suspeitos, faça backups e proteja seus rastros digitais.</p>` +
++    `<h1>Missão cumprida!</h1><p>Você defendeu o sistema das sete raids: phishing, scareware, worms, spyware, trojan, ransomware e backdoor.</p><p><b>Pontuação final: ${score}</b></p><p>Lembre-se: desconfie de mensagens e links suspeitos, faça backups e proteja seus rastros digitais.</p><p id=salvo class=salvo></p>` +
+     B("menu()", "Jogar novamente");
++  // Missão cumprida: grava no desafio final do nível 2 (acertos dos 7 desafios de conhecimento).
++  DesafioFinal.registrarEm("salvo", { acertos: quizOk, total: RD.length });
+ }
+ function pausa() {
+   document.activeElement && document.activeElement.blur();
+@@ -863,6 +870,3 @@
+ 
+ menu();
+ requestAnimationFrame(loop);
+-
+-menu();
+-requestAnimationFrame(loop);
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel3.css b/src/main/resources/static/niveis/jogos/nivel3.css
+--- a/src/main/resources/static/niveis/jogos/nivel3.css	2026-11-04 10:36:35.803704867 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel3.css	2026-11-04 10:36:36.957655000 +0000
+@@ -24,7 +24,9 @@
+ 
+ body {
+     min-height: 100vh;
++    min-height: 100dvh;
+     padding: 24px 16px;
++    padding-bottom: max(24px, env(safe-area-inset-bottom));
+     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+     color: var(--roxo-dark);
+ }
+@@ -174,7 +176,8 @@
+     inset: 0;
+     display: none;
+     /* o JS troca para flex */
+-    align-items: center;
++    overflow-y: auto;
++    align-items: safe center;
+     justify-content: center;
+     padding: 20px;
+     background: rgba(38, 33, 92, .9);
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel3.html b/src/main/resources/static/niveis/jogos/nivel3.html
+--- a/src/main/resources/static/niveis/jogos/nivel3.html	2026-11-04 10:36:35.803749487 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel3.html	2026-11-04 10:36:36.957735571 +0000
+@@ -2,13 +2,15 @@
+ <html lang="pt-BR">
+ <head>
+   <meta charset="UTF-8">
+-  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+   <title>Nível 3 - Como se proteger?</title>
+   <link rel="stylesheet" href="nivel3.css">
++  <link rel="stylesheet" href="desafio-final.css">
+ </head>
+ <body>
+ 
+   <div id="app">
++  <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+     <div id="hud">
+       <div class="hud-box">Missão <span id="num">1</span>/<span id="total">3</span></div>
+       <div class="hud-box">Pontos: <span id="pts">0</span></div>
+@@ -31,10 +33,12 @@
+       <h1>Nível 3 concluído!</h1>
+       <p id="notaFinal"></p>
+       <p id="msgFinal"></p>
++      <p id="salvo" class="salvo"></p>
+       <button id="reiniciar">Jogar novamente</button>
+     </div>
+   </div>
+ 
++  <script src="desafio-final.js"></script>
+   <script src="nivel3.js"></script>
+ </body>
+ </html>
+\ No newline at end of file
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel3.js b/src/main/resources/static/niveis/jogos/nivel3.js
+--- a/src/main/resources/static/niveis/jogos/nivel3.js	2026-11-04 10:36:35.803794386 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel3.js	2026-11-04 10:36:36.957748389 +0000
+@@ -248,6 +248,8 @@
+   elNota.textContent = `Você fez ${pontos} de ${maximo} pontos.`;
+   elMsg.textContent = msg.texto;
+   telaFinal.style.display = "flex";
++  // Missões terminadas: grava a pontuação no desafio final do nível 3.
++  DesafioFinal.registrarEm("salvo", { acertos: pontos, total: maximo });
+ }
+ 
+ function reiniciar() {
+@@ -255,6 +257,7 @@
+   pontos = 0;
+   elPts.textContent = 0;
+   telaFinal.style.display = "none";
++  document.getElementById("salvo").textContent = "";
+   iniciarMissao();
+ }
+ 
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel4.html b/src/main/resources/static/niveis/jogos/nivel4.html
+--- a/src/main/resources/static/niveis/jogos/nivel4.html	2026-11-04 10:36:35.803835390 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel4.html	2026-11-04 10:36:36.957829903 +0000
+@@ -3,14 +3,16 @@
+ 
+ <head>
+     <meta charset="utf-8">
+-    <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
++    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+     <title>Invasores Digitais</title>
+     <link rel="stylesheet" href="nivel1.css">
++    <link rel="stylesheet" href="desafio-final.css">
+ 
+ </head>
+ 
+ <body>
+     <div id="app">
++        <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+         <div id="hud">
+             <div id="shields"></div>
+             <div id="score"></div>
+@@ -23,6 +25,7 @@
+             </div>
+         </div>
+     </div>
++    <script src="desafio-final.js"></script>
+     <script src="nivel4.js"></script>
+ </body>
+ 
+diff -ruN a/src/main/resources/static/niveis/jogos/nivel4.js b/src/main/resources/static/niveis/jogos/nivel4.js
+--- a/src/main/resources/static/niveis/jogos/nivel4.js	2026-11-04 10:36:35.803888786 +0000
++++ b/src/main/resources/static/niveis/jogos/nivel4.js	2026-11-04 10:36:36.957846309 +0000
+@@ -366,10 +366,13 @@
+   const n = st.hit;
+ 
+   show(
+-    `<h2>${win ? "Nível 4 concluído!" : "Sistema comprometido"}</h2><p>Você identificou corretamente <b>${n} de ${Q.length}</b> situações.<br>${n >= 8 ? "Você conhece os procedimentos para recuperar um dispositivo infectado!" : "Revise as etapas de recuperação de dispositivos e tente novamente."}</p>`,
++    `<h2>${win ? "Nível 4 concluído!" : "Sistema comprometido"}</h2><p>Você identificou corretamente <b>${n} de ${Q.length}</b> situações.<br>${n >= 8 ? "Você conhece os procedimentos para recuperar um dispositivo infectado!" : "Revise as etapas de recuperação de dispositivos e tente novamente."}</p><p id="salvo" class="salvo"></p>`,
+     "Jogar de novo",
+     start,
+   );
++
++  // Vitória (chegou ao fim com pelo menos um escudo): grava o resultado no desafio final do nível 4.
++  if (win) DesafioFinal.registrarEm("salvo", { acertos: n, total: Q.length });
+ }
+ 
+ // Dispara o tiro
+@@ -560,6 +563,18 @@
+   }
+ });
+ 
++// Arrastar na tela move a nave e tocar atira (como diz o texto da tela inicial)
++DesafioFinal.controlarPorToque(
++  cv,
++  W,
++  (x) => {
++    if (st) st.tx = Math.max(20, Math.min(W - 20, x));
++  },
++  () => {
++    if (st && st.run) fire();
++  },
++);
++
+ // Inicia a tela e o loop
+ intro();
+ loop();
+diff -ruN a/src/main/resources/static/niveis/js/nivel.js b/src/main/resources/static/niveis/js/nivel.js
+--- a/src/main/resources/static/niveis/js/nivel.js	2026-11-04 10:36:36.826508391 +0000
++++ b/src/main/resources/static/niveis/js/nivel.js	2026-11-04 10:36:37.918037576 +0000
+@@ -36,7 +36,11 @@
+     svgEl.setAttribute("class", "linhas-licoes");
+     listaEl.appendChild(svgEl);
+ 
+-    const licoes = (nivel.licoes || []).sort((a, b) => a.ordem - b.ordem);
++    const todas = (nivel.licoes || []).sort((a, b) => a.ordem - b.ordem);
++    // O desafio final também é uma lição no banco (é nela que o jogo grava o resultado),
++    // mas ele aparece como o botão grandão lá embaixo, não como uma bolinha da trilha.
++    const licoes = todas.filter((l) => !l.desafioFinal);
++    const desafio = todas.find((l) => l.desafioFinal);
+ 
+     licoes.forEach((licao, indice) => {
+         const pill = document.createElement("button");
+@@ -55,17 +59,36 @@
+         listaEl.appendChild(pill);
+     });
+ 
+-    // O botão de Desafio Final só destrava quando TODAS as lições desse nível estiverem concluídas. Por enquanto, como ainda não temos o
+-    // progresso do usuário ligado ele fica sempre travado, tem que trocar essa condição depois.
+-    const todasDesbloqueadas = licoes.every((l) => !l.bloqueada);
+-    const btnDesafio = document.getElementById("btn-desafio-final");
+-    if (todasDesbloqueadas && licoes.length > 0) {
+-        // btnDesafio.disabled = false;
+-    }
++    configurarDesafioFinal(nivel, desafio);
+ 
+     requestAnimationFrame(desenharLinhas);
+ }
+ 
++// Jogos que existem em niveis/jogos/ (nivel1.html ... nivel4.html), um por nível.
++// Só destrava quando todas as lições do nível estão concluídas: o backend já manda
++// "bloqueada" na lição do desafio (ela só abre depois da anterior).
++function configurarDesafioFinal(nivel, desafio) {
++    const btn = document.getElementById("btn-desafio-final");
++    const icone = btn.querySelector(".cadeado-inline");
++
++    if (!desafio) {
++        // Nível sem desafio final cadastrado: não faz sentido mostrar o botão.
++        btn.hidden = true;
++        return;
++    }
++    if (desafio.bloqueada) {
++        btn.disabled = true;
++        btn.title = "Conclua todas as lições do nível para liberar";
++        return;
++    }
++    btn.disabled = false;
++    btn.title = "Jogar o desafio final";
++    if (icone) icone.textContent = "sports_esports";
++    btn.addEventListener("click", () => {
++        window.location.href = `jogos/nivel${nivel.ordem}.html?levelId=${nivel.id}`;
++    });
++}
++
+ function desenharLinhas() {
+     if (!svgEl) return;
+     svgEl.innerHTML = "";
+diff -ruN a/src/main/resources/static/perfil-usuario/perfil.css b/src/main/resources/static/perfil-usuario/perfil.css
+--- a/src/main/resources/static/perfil-usuario/perfil.css	2026-11-04 10:36:36.829194866 +0000
++++ b/src/main/resources/static/perfil-usuario/perfil.css	2026-11-04 10:36:37.920055807 +0000
+@@ -668,4 +668,107 @@
+     max-width: 50rem;
+     text-decoration: none;
+     color: inherit;
+-}
+\ No newline at end of file
++}
++
++/* --- Foto de perfil: botão de trocar, mensagem de status e remover --- */
++
++.avatar-editar {
++    position: absolute;
++    right: 19px;
++    bottom: 19px;
++    width: 42px;
++    height: 42px;
++    border-radius: 50%;
++    border: 3px solid var(--branco);
++    background: var(--cor-principal);
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    padding: 0;
++    cursor: pointer;
++    z-index: 10;
++    box-shadow: 0 2px 8px rgba(38, 33, 92, 0.35);
++    transition: background 0.2s ease, transform 0.2s ease;
++}
++
++.avatar-editar:hover:not(:disabled) {
++    background: var(--cor-escura);
++    transform: scale(1.08);
++}
++
++.avatar-editar:disabled {
++    opacity: 0.6;
++    cursor: wait;
++}
++
++.avatar-editar:focus-visible,
++.avatar-remover:focus-visible {
++    outline: 3px solid var(--cor-escura);
++    outline-offset: 2px;
++}
++
++.avatar-editar .material-symbols-outlined {
++    font-size: 1.4rem;
++    color: var(--branco);
++}
++
++.avatar-status {
++    min-height: 1.3rem;
++    margin-top: 0.4rem;
++    font-size: 0.95rem;
++    font-weight: 500;
++    color: var(--cor-escura);
++}
++
++.avatar-status.erro {
++    color: #c0394f;
++}
++
++.avatar-remover {
++    margin-top: 0.2rem;
++    background: none;
++    border: none;
++    color: var(--cor-principal);
++    text-decoration: underline;
++    font-size: 0.9rem;
++    cursor: pointer;
++}
++
++/* --- Responsivo extra do perfil --- */
++
++@media (max-width: 480px) {
++    .avatar {
++        padding: 24px 16px 16px;
++    }
++
++    .avatar-editar {
++        right: 6px;
++        bottom: 6px;
++        width: 38px;
++        height: 38px;
++    }
++
++    .cardizinhos {
++        gap: 0.5rem;
++        padding: 0;
++    }
++
++    .card-pequeno .numero {
++        font-size: 1.3rem;
++    }
++
++    .card-pequeno .descricao-numero {
++        font-size: 0.8rem;
++    }
++
++    .esse {
++        font-size: 1rem;
++        flex-wrap: wrap;
++        gap: 0.25rem;
++    }
++
++    .container {
++        flex-wrap: wrap;
++        gap: 12px;
++    }
++}
+diff -ruN a/src/main/resources/static/perfil-usuario/perfil.html b/src/main/resources/static/perfil-usuario/perfil.html
+--- a/src/main/resources/static/perfil-usuario/perfil.html	2026-11-04 10:36:36.829239247 +0000
++++ b/src/main/resources/static/perfil-usuario/perfil.html	2026-11-04 10:36:37.920191580 +0000
+@@ -25,11 +25,21 @@
+                 </a>
+ 
+                 <div class="moldura">
+-                    <img src="/perfil-usuario/img/perfilicon.png" alt="Avatar">
++                    <!-- O perfil.js troca pela foto do usuário (GET /usuarios/{id}/avatar) quando ele tiver uma -->
++                    <img id="avatar-img" src="/perfil-usuario/img/perfilicon.png" alt="Foto de perfil">
+                 </div>
++
++                <button type="button" class="avatar-editar" id="avatar-editar" title="Trocar foto"
++                    aria-label="Trocar foto de perfil">
++                    <span class="material-symbols-outlined">photo_camera</span>
++                </button>
++                <input type="file" id="avatar-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+             </div>
++
+             <!-- O perfil.js troca "NOME" pelo nome do usuário logado -->
+             <h1 class="nome" id="nome">NOME</h1>
++            <p class="avatar-status" id="avatar-status" role="status" aria-live="polite"></p>
++            <button type="button" class="avatar-remover" id="avatar-remover" hidden>Remover foto</button>
+         </header>
+ 
+         <section class="nivel">
+@@ -62,6 +72,11 @@
+                     </div>
+                     <span class="descricao-numero">Sequência</span>
+                 </div>
++
++                <div class="card-pequeno">
++                    <span class="numero" id="recorde">0</span>
++                    <span class="descricao-numero">Recorde</span>
++                </div>
+             </section>
+ 
+             <div class="separacao-geral">
+@@ -91,7 +106,7 @@
+                 <div class="card-curso">
+                     <div class="head-curso">
+                         <span class="descricao-card">Conquistas</span>
+-                        <span class="aqui">Ver todas →</span>
++                        <span class="aqui" id="conquistas-link">Ver todas →</span>
+                     </div>
+                     <figure class="container" id="medalhas">Carregando...</figure>
+                 </div>
+diff -ruN a/src/main/resources/static/perfil-usuario/perfil.js b/src/main/resources/static/perfil-usuario/perfil.js
+--- a/src/main/resources/static/perfil-usuario/perfil.js	2026-11-04 10:36:36.829386686 +0000
++++ b/src/main/resources/static/perfil-usuario/perfil.js	2026-11-04 10:36:37.920300911 +0000
+@@ -1,7 +1,19 @@
+ // Tela de perfil: busca os dados do usuário logado na API e preenche a página.
+ // Rodar sempre com o servidor Spring no ar; o login cria a sessão (cookie).
+-
+-const XP_POR_NIVEL = 1000;                 // regra assumida: 1000 XP por nível (ajuste se precisar)
++//
++// O que vem de onde:
++//   /usuarios/me                 -> nome, xpTotal e a chave da foto (avatarChave)
++//   /usuarios/{id}/avatar        -> a imagem da foto (GET), envio (POST) e remoção (DELETE)
++//   /api/progress?usuarioId=     -> lições concluídas e ofensiva (sequência) atual
++//   /usuarios/{id}/ofensiva      -> maior ofensiva (recorde)
++//   /api/levels?usuarioId=       -> total de lições e nível atual do curso
++//   /usuarios/{id}/medalhas      -> conquistas
++
++const XP_POR_NIVEL = 200;                  // regra assumida: 200 XP por nível (o curso todo vale ~1700 XP; ajuste se precisar)
++const LIMITE_FOTO_MB = 2;                  // o servidor também recusa acima disso
++const LADO_FOTO = 512;                     // a foto é recortada em quadrado e reduzida antes de enviar
++const IMG_PADRAO = "/perfil-usuario/img/perfilicon.png";
++const LOGIN_URL = "/TelasIniciais/login.html";
+ const IMG_MEDALHAS = "/tela-conquistas/img/";
+ const IMAGEM_POR_CODIGO = {                // mesmas imagens da tela de conquistas
+     PRIMEIRA_MISSAO: "conquistas (3).png",
+@@ -18,6 +30,36 @@
+ const $ = (id) => document.getElementById(id);
+ const setTexto = (id, texto) => { const el = $(id); if (el) el.textContent = texto; };
+ 
++let usuarioAtual = null;
++
++// ---------------------------------------------------------------- API
++
++function irParaLogin() {
++    localStorage.removeItem("userId");
++    window.location.href = LOGIN_URL;
++}
++
++async function buscarJson(url) {
++    const res = await fetch(url);
++    if (res.status === 401) {                // sessão acabou: volta pro login
++        irParaLogin();
++        throw new Error("Sem sessão");
++    }
++    if (!res.ok) throw new Error("HTTP " + res.status);
++    return res.json();
++}
++
++// Mensagem de erro que o backend manda ({ status, message, path }); se não vier, usa a padrão.
++async function mensagemDoErro(res, padrao) {
++    try {
++        const corpo = await res.json();
++        if (corpo && corpo.message) return corpo.message;
++    } catch (e) { /* corpo vazio ou não-JSON */ }
++    return padrao;
++}
++
++// ---------------------------------------------------------------- nome, XP e nível
++
+ function classificar(nivel) {
+     if (nivel >= 6) return "Avançado";
+     if (nivel >= 3) return "Intermediário";
+@@ -37,11 +79,151 @@
+     setTexto("xp-pct", Math.round((xpNoNivel * 100) / XP_POR_NIVEL) + "%");
+     setTexto("xp-total", xp + " XP");
+     setTexto("classificacao", classificar(nivel));
++    mostrarAvatar(usuario);
++}
++
++// ---------------------------------------------------------------- foto de perfil
++
++function mostrarAvatar(usuario) {
++    const img = $("avatar-img");
++    const botaoRemover = $("avatar-remover");
++
++    if (!usuario.avatarChave) {
++        img.src = IMG_PADRAO;
++        botaoRemover.hidden = true;
++        return;
++    }
++    // A chave vai na URL só para o navegador buscar de novo quando a foto mudar (cada foto tem uma chave nova).
++    img.onerror = () => {
++        img.onerror = null;
++        img.src = IMG_PADRAO;
++        botaoRemover.hidden = true;
++    };
++    img.src = `/usuarios/${usuario.id}/avatar?v=${encodeURIComponent(usuario.avatarChave)}`;
++    botaoRemover.hidden = false;
++}
++
++function mostrarStatusAvatar(texto, erro) {
++    const el = $("avatar-status");
++    el.textContent = texto;
++    el.classList.toggle("erro", Boolean(erro));
++}
++
++function carregarImagem(arquivo) {
++    return new Promise((resolve, reject) => {
++        const url = URL.createObjectURL(arquivo);
++        const img = new Image();
++        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
++        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagem ilegível")); };
++        img.src = url;
++    });
++}
++
++// Recorta o centro em quadrado e reduz para LADO_FOTO. Foto de celular tem vários MB; assim sobe em ~50 KB.
++// Se o navegador não conseguir (formato estranho, sem canvas), manda o arquivo original e o servidor decide.
++async function prepararFoto(arquivo) {
++    try {
++        const origem = await carregarImagem(arquivo);
++        const lado = Math.min(origem.naturalWidth, origem.naturalHeight);
++        const alvo = Math.min(lado, LADO_FOTO);
++        const sx = (origem.naturalWidth - lado) / 2;
++        const sy = (origem.naturalHeight - lado) / 2;
++
++        const canvas = document.createElement("canvas");
++        canvas.width = alvo;
++        canvas.height = alvo;
++        const ctx = canvas.getContext("2d");
++        ctx.fillStyle = "#fff";                   // PNG transparente vira JPEG: o fundo fica branco
++        ctx.fillRect(0, 0, alvo, alvo);
++        ctx.drawImage(origem, sx, sy, lado, lado, 0, 0, alvo, alvo);
++
++        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
++        if (blob) return new File([blob], "avatar.jpg", { type: "image/jpeg" });
++    } catch (e) { /* cai no arquivo original */ }
++    return arquivo;
++}
++
++async function enviarFoto(arquivo) {
++    if (!arquivo || !usuarioAtual) return;
++    const botao = $("avatar-editar");
++
++    if (!arquivo.type.startsWith("image/")) {
++        mostrarStatusAvatar("Escolha um arquivo de imagem (PNG, JPG, WEBP ou GIF).", true);
++        return;
++    }
++
++    botao.disabled = true;
++    mostrarStatusAvatar("Enviando foto...", false);
++    try {
++        const pronto = await prepararFoto(arquivo);
++        if (pronto.size > LIMITE_FOTO_MB * 1024 * 1024) {
++            mostrarStatusAvatar(`A foto deve ter no máximo ${LIMITE_FOTO_MB} MB.`, true);
++            return;
++        }
++
++        const dados = new FormData();
++        dados.append("arquivo", pronto);          // o backend lê o campo "arquivo"
++        const res = await fetch(`/usuarios/${usuarioAtual.id}/avatar`, { method: "POST", body: dados });
++
++        if (res.status === 401) { irParaLogin(); return; }
++        if (!res.ok) {
++            mostrarStatusAvatar(await mensagemDoErro(res, "Não foi possível enviar a foto."), true);
++            return;
++        }
++        usuarioAtual = await res.json();
++        mostrarAvatar(usuarioAtual);
++        mostrarStatusAvatar("Foto atualizada!", false);
++    } catch (e) {
++        console.error(e);
++        mostrarStatusAvatar("Erro de conexão com o servidor.", true);
++    } finally {
++        botao.disabled = false;
++        $("avatar-input").value = "";             // deixa escolher o mesmo arquivo de novo
++    }
++}
++
++async function removerFoto() {
++    if (!usuarioAtual) return;
++    const botao = $("avatar-remover");
++    botao.disabled = true;
++    try {
++        const res = await fetch(`/usuarios/${usuarioAtual.id}/avatar`, { method: "DELETE" });
++        if (res.status === 401) { irParaLogin(); return; }
++        if (!res.ok) {
++            mostrarStatusAvatar(await mensagemDoErro(res, "Não foi possível remover a foto."), true);
++            return;
++        }
++        usuarioAtual.avatarChave = null;
++        mostrarAvatar(usuarioAtual);
++        mostrarStatusAvatar("Foto removida.", false);
++    } catch (e) {
++        console.error(e);
++        mostrarStatusAvatar("Erro de conexão com o servidor.", true);
++    } finally {
++        botao.disabled = false;
++    }
++}
++
++function ligarFoto() {
++    const input = $("avatar-input");
++    $("avatar-editar").addEventListener("click", () => input.click());
++    input.addEventListener("change", () => enviarFoto(input.files[0]));
++    $("avatar-remover").addEventListener("click", removerFoto);
++}
++
++// ---------------------------------------------------------------- lições, ofensiva e curso
++
++function preencherResumo(resumo, maiorOfensiva) {
++    const ofensiva = resumo.ofensiva || 0;        // dias seguidos fazendo atividades
++    setTexto("licoes", resumo.licoesConcluidas);
++    setTexto("ofensiva", ofensiva);
++    // O recorde nunca fica abaixo da sequência atual (usuário antigo pode ter recorde ainda zerado no banco).
++    setTexto("recorde", Math.max(maiorOfensiva || 0, ofensiva));
+ }
+ 
+ function preencherCurso(resumo, niveis) {
+     const total = niveis.reduce((soma, n) => soma + (n.licoes ? n.licoes.length : 0), 0);
+-    const feitas = resumo.licoesConcluidas;
++    const feitas = Math.min(resumo.licoesConcluidas, total);
+     const pct = total ? Math.round((feitas * 100) / total) : 0;
+ 
+     // Nível atual = o último nível que já está desbloqueado para o usuário.
+@@ -49,8 +231,6 @@
+     const atual = desbloqueados[desbloqueados.length - 1];
+     const concluido = total > 0 && feitas >= total;
+ 
+-    setTexto("licoes", feitas);
+-        setTexto("ofensiva", resumo.ofensiva || 0);   // dias seguidos fazendo atividades
+     $("barra-curso").value = pct;
+     setTexto("curso-pct", pct + "%");
+     setTexto("curso-texto", `${feitas} de ${total} lições concluídas`);
+@@ -59,16 +239,25 @@
+         : atual ? `SecureByte — Nível ${atual.ordem}: ${atual.titulo}` : "SecureByte");
+ }
+ 
++// ---------------------------------------------------------------- medalhas
++
+ function preencherMedalhas(medalhas) {
+-    const conquistadas = medalhas.filter((m) => m.concluida).slice(0, 3);
++    const todas = medalhas.filter((m) => m.concluida);
++    // As 3 mais recentes (updatedAt vem do backend; sem ele mantém a ordem da lista).
++    const recentes = todas
++        .slice()
++        .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
++        .slice(0, 3);
+     const figura = $("medalhas");
+     figura.innerHTML = "";
+ 
+-    if (conquistadas.length === 0) {
++    setTexto("conquistas-link", todas.length > 0 ? `Ver todas (${todas.length}) →` : "Ver todas →");
++
++    if (recentes.length === 0) {
+         figura.textContent = "Nenhuma conquista ainda.";
+         return;
+     }
+-    conquistadas.forEach((m) => {
++    recentes.forEach((m) => {
+         const img = document.createElement("img");
+         img.src = IMG_MEDALHAS + (IMAGEM_POR_CODIGO[m.medalha.codigo] || IMAGEM_PADRAO);
+         img.alt = m.medalha.nome;
+@@ -77,20 +266,29 @@
+         figura.appendChild(img);
+     });
+ }
+-    
++
++// ---------------------------------------------------------------- carga da tela
++
+ async function carregarPerfil() {
++    ligarFoto();
++
+     const usuario = await buscarJson("/usuarios/me");
++    usuarioAtual = usuario;
+     localStorage.setItem("userId", usuario.id);
+-    preencherUsuario(usuario);                       // nome e XP já aparecem
++    preencherUsuario(usuario);                       // nome, XP e foto já aparecem
+ 
+     // O resto é independente: se uma chamada falhar, as outras seguem.
+     const id = usuario.id;
+-    const [resumo, niveis, medalhas] = await Promise.allSettled([
++    const [resumo, niveis, medalhas, ofensiva] = await Promise.allSettled([
+         buscarJson(`/api/progress?usuarioId=${id}`),
+         buscarJson(`/api/levels?usuarioId=${id}`),
+         buscarJson(`/usuarios/${id}/medalhas`),
++        buscarJson(`/usuarios/${id}/ofensiva`),
+     ]);
+ 
++    if (resumo.status === "fulfilled") {
++        preencherResumo(resumo.value, ofensiva.status === "fulfilled" ? ofensiva.value.maiorOfensiva : 0);
++    }
+     if (resumo.status === "fulfilled" && niveis.status === "fulfilled") {
+         preencherCurso(resumo.value, niveis.value);
+     }
+@@ -101,4 +299,4 @@
+     }
+ }
+ 
+-carregarPerfil().catch(console.error);
+\ No newline at end of file
++carregarPerfil().catch(console.error);

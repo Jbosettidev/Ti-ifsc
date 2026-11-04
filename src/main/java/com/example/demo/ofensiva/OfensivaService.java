@@ -12,6 +12,9 @@ import java.time.ZoneId;
 @Service
 public class OfensivaService {
 
+    /** Fuso usado em tudo que é "dia" (ofensiva, progresso). Sem isso o servidor em UTC virava o dia às 21h. */
+    public static final ZoneId ZONA = ZoneId.of("America/Sao_Paulo");
+
     @Autowired
     private UsuarioRepository usuarioRepository;
 

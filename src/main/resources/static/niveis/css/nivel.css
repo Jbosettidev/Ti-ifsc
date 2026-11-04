@@ -122,3 +122,7 @@
 .cadeado-inline {
     font-size: 1.3rem !important;
 }
+/* o atributo hidden perde para display:flex acima; este garante que esconda de verdade */
+.desafio-final[hidden] {
+    display: none;
+}

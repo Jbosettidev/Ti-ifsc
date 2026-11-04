@@ -24,7 +24,9 @@ html {
 
 body {
     min-height: 100vh;
+    min-height: 100dvh;
     padding: 24px 16px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
     color: var(--roxo-dark);
 }
@@ -174,7 +176,8 @@ button:focus-visible {
     inset: 0;
     display: none;
     /* o JS troca para flex */
-    align-items: center;
+    overflow-y: auto;
+    align-items: safe center;
     justify-content: center;
     padding: 20px;
     background: rgba(38, 33, 92, .9);

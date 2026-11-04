@@ -6,13 +6,17 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.ZoneId;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/usuarios")
@@ -29,6 +33,9 @@ public class UsuarioController {
 
     @Autowired
     private UsuarioRepository usuarioRepository;
+
+    @Autowired
+    private AvatarServices avatarServices;
 
     /** Tela de segurança: senha atual obrigatória; novaSenha e novoEmail são opcionais (pelo menos um). */
     public record AtualizarSegurancaRequest(String senha, String novaSenha, String novoEmail) {}
@@ -75,13 +82,40 @@ public class UsuarioController {
         return usuario;
     }
 
+    /** Foto de perfil: recebe o arquivo (campo "arquivo"), guarda no bucket e devolve o usuário atualizado. */
+    @PostMapping(value = "/{id}/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Usuario> enviarAvatar(@PathVariable Long id,
+                                                @RequestParam("arquivo") MultipartFile arquivo,
+                                                Authentication authentication) {
+        return ResponseEntity.ok(avatarServices.salvar(id, arquivo, authentication.getName()));
+    }
+
+    /** Devolve a imagem da foto de perfil (o <img> do perfil aponta direto para cá). */
+    @GetMapping("/{id}/avatar")
+    public ResponseEntity<byte[]> buscarAvatar(@PathVariable Long id, Authentication authentication) {
+        AvatarServices.Avatar avatar = avatarServices.buscar(id, authentication.getName());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(avatar.contentType()))
+                // O endereço muda a cada foto nova (avatarChave), então pode ficar um tempo no cache do navegador.
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+                .body(avatar.bytes());
+    }
+
+    @DeleteMapping("/{id}/avatar")
+    public ResponseEntity<Void> removerAvatar(@PathVariable Long id, Authentication authentication) {
+        avatarServices.remover(id, authentication.getName());
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deletarUsuario(@PathVariable Long id,
                                @RequestBody ExcluirContaRequest req,
                                Authentication authentication,
                                HttpServletRequest request) {
+        String chaveDaFoto = usuarioServices.buscarDoUsuario(id, authentication.getName()).getAvatarChave();
         usuarioServices.deletar(id, req.senha(), req.motivo(), req.comentario(), authentication.getName());
+        avatarServices.apagarArquivo(chaveDaFoto); // só chega aqui se a senha estava certa e a conta foi apagada
         encerrarSessao(request); // a conta não existe mais, então a sessão também acaba
     }
 

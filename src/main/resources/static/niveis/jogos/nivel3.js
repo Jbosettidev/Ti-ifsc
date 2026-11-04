@@ -248,6 +248,8 @@ function mostrarFinal() {
   elNota.textContent = `Você fez ${pontos} de ${maximo} pontos.`;
   elMsg.textContent = msg.texto;
   telaFinal.style.display = "flex";
+  // Missões terminadas: grava a pontuação no desafio final do nível 3.
+  DesafioFinal.registrarEm("salvo", { acertos: pontos, total: maximo });
 }
 
 function reiniciar() {
@@ -255,6 +257,7 @@ function reiniciar() {
   pontos = 0;
   elPts.textContent = 0;
   telaFinal.style.display = "none";
+  document.getElementById("salvo").textContent = "";
   iniciarMissao();
 }
 

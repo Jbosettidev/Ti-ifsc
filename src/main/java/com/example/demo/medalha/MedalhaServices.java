@@ -1,6 +1,7 @@
 package com.example.demo.medalha;
 
 import com.example.demo.excessoes.ResourceNotFoundException;
+import com.example.demo.ofensiva.OfensivaService;
 import com.example.demo.user.UserLessonProgress;
 import com.example.demo.user.UserLessonProgressRepository;
 import com.example.demo.user.UsuarioRepository;
@@ -149,7 +150,8 @@ public class MedalhaServices {
                 .map(d -> d.toLocalDate())
                 .collect(Collectors.toSet());
 
-        LocalDate dia = dias.contains(LocalDate.now()) ? LocalDate.now() : LocalDate.now().minusDays(1);
+        LocalDate hoje = LocalDate.now(OfensivaService.ZONA);
+        LocalDate dia = dias.contains(hoje) ? hoje : hoje.minusDays(1);
         int seguidos = 0;
         while (dias.contains(dia)) {
             seguidos++;

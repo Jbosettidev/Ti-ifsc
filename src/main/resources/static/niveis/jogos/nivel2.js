@@ -235,6 +235,7 @@ let mode = "menu",
   q = [],
   px = W / 2,
   pf = 0,
+  quizOk = 0,
   ans1 = 0,
   last = 0,
   mt,
@@ -312,6 +313,7 @@ function sobre() {
 function novo() {
   score = 0;
   prog = 0;
+  quizOk = 0;
   mode = "intro";
   ov(
     `<h2>Missão: rastros digitais</h2><p>Antes da batalha, entenda como os criminosos escolhem seus alvos:</p><div class=grid><div class=card><b>Big Data e mineração de dados</b>Análise de enormes volumes de dados para achar padrões. Pessoas de má-fé usam isso para captar informações pessoais.</div><div class=card><b>Engenharia social</b>Manipula pessoas de boa-fé explorando confiança, medo ou curiosidade, não falhas técnicas.</div><div class=card><b>Mergulho no lixo</b>Busca de documentos, senhas, pendrives e HDs descartados.</div><div class=card><b>Rastros digitais</b>Dados pequenos de redes sociais e registros online, quando agrupados, formam perfis completos.</div></div>` +
@@ -453,7 +455,10 @@ function resp(i) {
       b.textContent = "✖ " + b.textContent;
     }
   });
-  if (ok) score += 100;
+  if (ok) {
+    score += 100;
+    quizOk++; // acertos do desafio de conhecimento: é o que vale no desafio final do perfil
+  }
   $("#fb").innerHTML =
     (ok ? "<b>Correto!</b> +100 pontos. " : "<b>Resposta incorreta.</b> ") +
     Q.f;
@@ -465,8 +470,10 @@ function prox() {
   hov();
   $("#telaFinal").style.display = "flex";
   $("#cf").innerHTML =
-    `<h1>Missão cumprida!</h1><p>Você defendeu o sistema das sete raids: phishing, scareware, worms, spyware, trojan, ransomware e backdoor.</p><p><b>Pontuação final: ${score}</b></p><p>Lembre-se: desconfie de mensagens e links suspeitos, faça backups e proteja seus rastros digitais.</p>` +
+    `<h1>Missão cumprida!</h1><p>Você defendeu o sistema das sete raids: phishing, scareware, worms, spyware, trojan, ransomware e backdoor.</p><p><b>Pontuação final: ${score}</b></p><p>Lembre-se: desconfie de mensagens e links suspeitos, faça backups e proteja seus rastros digitais.</p><p id=salvo class=salvo></p>` +
     B("menu()", "Jogar novamente");
+  // Missão cumprida: grava no desafio final do nível 2 (acertos dos 7 desafios de conhecimento).
+  DesafioFinal.registrarEm("salvo", { acertos: quizOk, total: RD.length });
 }
 function pausa() {
   document.activeElement && document.activeElement.blur();
@@ -860,9 +867,6 @@ function criarControlesMobile() {
 }
 
 criarControlesMobile();
-
-menu();
-requestAnimationFrame(loop);
 
 menu();
 requestAnimationFrame(loop);
