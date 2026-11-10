@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>Cyber Raids: Defesa Digital</title>
+    <link rel="stylesheet" href="nivel2.css">
+    <link rel="stylesheet" href="desafio-final.css">
+</head>
+
+<body>
+    <div id="app">
+        <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+        <div id="hud">
+            <div class="hb" id="hr"></div>
+            <div class="hb" id="hw"></div>
+            <div class="hb" id="hp"></div>
+            <div class="hb" id="shields"></div>
+        </div>
+        <div id="q"></div>
+        <div id="wrap"><canvas id="cv" width="800" height="480" aria-label="Área de jogo"></canvas>
+            <div id="ov"></div>
+        </div>
+        <div id="ferramentas"><button onclick="pausa()">Pausar</button><button onclick="menu()">Menu inicial</button>
+        </div>
+    </div>
+    <div id="mensagem" role="status"></div>
+    <div id="telaFinal">
+        <div class="caixa" id="cf"></div>
+    </div>
+
+    <script src="desafio-final.js"></script>
+    <script src="nivel2.js"></script>
+</body>
+
+</html>

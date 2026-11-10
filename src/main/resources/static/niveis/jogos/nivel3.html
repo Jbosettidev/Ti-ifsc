@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nível 3 - Como se proteger?</title>
+  <link rel="stylesheet" href="nivel3.css">
+  <link rel="stylesheet" href="desafio-final.css">
+</head>
+<body>
+
+  <div id="app">
+  <a id="voltar-nivel" class="voltar-nivel" href="/index.html">&#8592; Voltar ao nível</a>
+    <div id="hud">
+      <div class="hud-box">Missão <span id="num">1</span>/<span id="total">3</span></div>
+      <div class="hud-box">Pontos: <span id="pts">0</span></div>
+    </div>
+
+    <div id="q"></div>
+
+    <div id="wrap">
+      <div id="cena"></div>
+      <div id="feedback" class="hide"></div>
+    </div>
+
+    <div id="ferramentas">
+      <button id="proxima" class="hide">Próxima missão</button>
+    </div>
+  </div>
+
+  <div id="telaFinal">
+    <div class="caixa">
+      <h1>Nível 3 concluído!</h1>
+      <p id="notaFinal"></p>
+      <p id="msgFinal"></p>
+      <p id="salvo" class="salvo"></p>
+      <button id="reiniciar">Jogar novamente</button>
+    </div>
+  </div>
+
+  <script src="desafio-final.js"></script>
+  <script src="nivel3.js"></script>
+</body>
+</html>
