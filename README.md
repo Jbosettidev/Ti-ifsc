@@ -2,231 +2,183 @@
 
 ### Web app de cibersegurança para adolescentes
 
-Aprenda o **básico que importa** na internet: senhas, golpes, phishing e privacidade, em um só lugar.
+O SecureByte é um aplicativo web responsivo que busca promover a conscientização sobre segurança digital por meio de conteúdos educativos, desafios interativos e gamificação.
 
-> Projeto acadêmico (**Trabalho Integrador**). Linguagem acessível para jovens, focada no básico da segurança digital.
+O projeto tem como objetivo incentivar hábitos mais seguros na internet, abordando temas como senhas, golpes virtuais, phishing e privacidade digital.
+
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring%20Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-blue)
+
+**Projeto acadêmico — Trabalho Integrador**
+
+**Autores:**
+- Antonio Roberto Curcino Filho
+- Isadora Reginatto Pompermaier
+- João Vitor Bosetti
+- Kettlyn Tomkelski de Andrade
+- Letycia Araldi
+- Ynaiê Chiarello
+
+**Instituição:** Instituto Federal de Santa Catarina (IFSC) — Câmpus Xanxerê.
 
 ---
 
 ## O que o projeto entrega
 
 | Foco | O que o usuário leva |
-| ---- | -------------------- |
-| 🎯 | **Hábitos seguros** de forma simples e por **níveis** |
-| 🛡️ | Reconhecer **riscos comuns** (mensagens falsas, urgência falsa, clonagem de perfil) |
-| 🎮 | **Atividades práticas** + **progresso** e **conquistas** |
+|---|---|
+| Hábitos seguros | Aprendizado de boas práticas digitais por níveis |
+| Reconhecimento de riscos | Identificação de golpes, mensagens falsas e ameaças virtuais |
+| Aprendizagem interativa | Atividades práticas, progresso e conquistas |
 
-| Tema | Por que importa |
-| ---- | --------------- |
-| 🔑 Senhas fortes e únicas | Menos contas comprometidas em cadeia |
-| 🪝 Phishing e links suspeitos | Vetor muito comum em e-mail e redes |
-| ⏱️ Urgência e "golpe do parente" | Engenharia social que mira jovens |
-| 🔒 Privacidade e o que não postar | Menos exposição a abuso online |
-| 📲 Apps oficiais e atualizações | Menos malware e apps falsos |
+### Conteúdos abordados
 
----
-
-## Stack
-
-- **Backend:** Java 21 + Spring Boot (Web MVC, JPA, validação), API REST
-- **Banco:** PostgreSQL (Supabase na nuvem **ou** container local via Docker)
-- **Frontend:** HTML/CSS estático servido pelo Spring Boot
+| Tema | Objetivo |
+|---|---|
+| Senhas fortes e únicas | Incentivar a proteção das contas pessoais |
+| Phishing e links suspeitos | Reconhecer tentativas de fraude |
+| Engenharia social | Identificar manipulações e golpes virtuais |
+| Privacidade digital | Incentivar o compartilhamento responsável de informações |
+| Aplicativos e atualizações | Promover o uso seguro de softwares e dispositivos |
 
 ---
 
-## Antes de rodar: configurar o `.env`
+## Stack tecnológica
 
-O projeto lê as credenciais de variáveis de ambiente. Cada pessoa precisa criar o próprio `.env` com as **suas próprias credenciais** (banco de dados e storage).
-
-1. Copie o arquivo de exemplo:
-
-   | Sistema | Comando |
-   | ------- | ------- |
-   | Linux / macOS | `cp .env.example .env` |
-   | Windows (PowerShell) | `Copy-Item .env.example .env` |
-   | Windows (CMD) | `copy .env.example .env` |
-
-2. Abra o `.env` e troque os placeholders (`<senha-do-banco>`, `<secret-key-s3>` etc.) pelas **suas próprias credenciais**. Crie um projeto no Supabase (ou use um PostgreSQL local) e gere suas chaves de acesso. Não use credenciais de outra pessoa.
+| Tecnologia | Aplicação no projeto |
+|---|---|
+| **Java 21** | Linguagem principal do backend |
+| **Spring Boot** | Estruturação e execução da aplicação |
+| **Spring Web** | Desenvolvimento dos endpoints e serviços REST |
+| **Spring Data JPA** | Persistência e comunicação com o banco de dados |
+| **PostgreSQL** | Armazenamento e gerenciamento dos dados |
+| **HTML5** | Estrutura das páginas |
+| **CSS3** | Estilização e responsividade da interface |
+| **JavaScript** | Interatividade e funcionalidades do frontend |
+| **Maven** | Gerenciamento de dependências e compilação |
+| **Docker Compose** | Orquestração do ambiente de desenvolvimento |
 
 ---
 
-## Opção 1: Rodar com Docker (recomendado)
+## Requisitos
 
-Funciona igual em qualquer sistema. Só precisa do Docker e do projeto clonado.
+Antes de executar o projeto, tenha disponível:
+
+- Git
+- Docker e Docker Compose (opção 1).
+- Java JDK 21 e Maven (opção 2).
+- Acesso a uma instância PostgreSQL configurada.
+
+## Configuração individual
+
+Cada integrante deve configurar seu próprio ambiente de execução, utilizando suas próprias credenciais e os parâmetros necessários para conexão com o banco de dados.
+
+Não utilize credenciais compartilhadas de outros integrantes.
+
+---
+
+## Opção 1 — Executar com Docker
+
+Disponível para Linux e Windows, com Docker previamente configurado.
+
+Clone o repositório:
 
 ```bash
 git clone https://github.com/Jbosettidev/Ti-ifsc.git
 cd Ti-ifsc
-# configure o .env (seção acima)
+```
+
+Configure seu ambiente e execute:
+
+```bash
 docker compose up --build
 ```
 
-Para parar:
+Para encerrar:
 
 ```bash
 docker compose down
 ```
 
-### Instalando o Docker em cada sistema
+### Linux
 
-#### 🪟 Windows
-
-1. Instale o [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-2. Durante a instalação, mantenha a opção **WSL 2** marcada.
-3. Abra o Docker Desktop e espere o status ficar **Running**.
-4. Rode os comandos no **PowerShell** ou no terminal do WSL.
-
-> Se der erro de virtualização, ative **Virtualization (VT-x / SVM)** na BIOS.
-
-#### 🍎 macOS
-
-1. Instale o [Docker Desktop](https://www.docker.com/products/docker-desktop/) (versão Apple Silicon ou Intel, conforme seu Mac).
-2. Abra o app e espere o status **Running**.
-3. Rode os comandos no **Terminal**.
-
-Ou via Homebrew:
+Execute os comandos pelo terminal:
 
 ```bash
-brew install --cask docker
+docker compose up --build
 ```
 
-#### 🐧 Linux
+Caso necessário, utilize as permissões adequadas para executar comandos Docker.
 
-**Fedora:**
+### Windows
 
-```bash
-sudo dnf install docker docker-compose-plugin -y
-sudo systemctl enable --now docker
-sudo usermod -aG docker $USER      # depois, faça logout/login
+Execute os comandos pelo PowerShell ou terminal:
+
+```powershell
+docker compose up --build
 ```
 
-**Ubuntu / Debian:**
-
-```bash
-sudo apt update
-sudo apt install docker.io docker-compose-v2 -y
-sudo systemctl enable --now docker
-sudo usermod -aG docker $USER      # depois, faça logout/login
-```
-
-Teste com:
-
-```bash
-docker --version
-docker compose version
-```
+Certifique-se de que o Docker esteja em execução antes de iniciar o projeto.
 
 ---
 
-## Opção 2: Rodar sem Docker (Java + Maven)
+## Opção 2 — Executar sem Docker
 
-Útil para desenvolver e depurar. Requer **Java 21** e um banco PostgreSQL acessível (Supabase ou local).
+Alternativa para desenvolvimento local e depuração.
 
-### 1. Instale o Java 21 e o Maven
+**Requisitos:** Java 21, Maven e PostgreSQL configurado.
 
-#### 🪟 Windows
+1. Clone o repositório e entre na pasta do projeto.
+2. Configure as variáveis de ambiente necessárias para sua instalação.
+3. Certifique-se de que o PostgreSQL esteja acessível e configurado.
+4. Execute a aplicação:
+
+Linux:
+
+```bash
+./mvnw spring-boot:run
+```
+
+Windows:
 
 ```powershell
-winget install EclipseAdoptium.Temurin.21.JDK
-winget install Apache.Maven
+.\mvnw.cmd spring-boot:run
 ```
 
-Feche e abra o terminal depois da instalação.
-
-#### 🍎 macOS
+Caso o projeto não possua o Maven Wrapper, utilize:
 
 ```bash
-brew install openjdk@21 maven
-```
-
-#### 🐧 Linux
-
-**Fedora:**
-
-```bash
-sudo dnf install java-21-openjdk-devel maven -y
-```
-
-**Ubuntu / Debian:**
-
-```bash
-sudo apt install openjdk-21-jdk maven -y
-```
-
-Confirme:
-
-```bash
-java -version      # deve mostrar 21
-mvn -version
-```
-
-### 2. Carregue as variáveis do `.env` e rode
-
-O Spring Boot não lê o `.env` sozinho, então exporte as variáveis antes de iniciar.
-
-#### 🐧 Linux / 🍎 macOS
-
-```bash
-set -a
-source .env
-set +a
 mvn spring-boot:run
-```
-
-#### 🪟 Windows (PowerShell)
-
-```powershell
-Get-Content .env | ForEach-Object {
-  if ($_ -match '^\s*([^#=]+)=(.*)$') {
-    [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), 'Process')
-  }
-}
-mvn spring-boot:run
-```
-
-Se o repositório tiver o wrapper do Maven, pode usar `./mvnw spring-boot:run` (Linux/macOS) ou `.\mvnw.cmd spring-boot:run` (Windows) no lugar de `mvn`.
-
-### 3. Gerar o `.jar` (opcional)
-
-```bash
-mvn clean package -DskipTests
-java -jar target/*.jar
 ```
 
 ---
 
 ## Acessando a aplicação
 
-Com tudo rodando, abra no navegador:
+Após iniciar o projeto, acesse pelo navegador:
 
-```
+```text
 http://localhost:8080
 ```
 
-> Se você configurou outra porta (`server.port` ou `SERVER_PORT`), use a sua.
-
----
-
-## Supabase (banco)
-
-> ⚠️ Projetos gratuitos no Supabase **pausam após inatividade**. Se a API não conectar, acesse o painel do Supabase e retome o projeto.
+A porta poderá variar conforme a configuração da aplicação.
 
 ---
 
 ## Problemas comuns
 
-| Problema | Solução |
-| -------- | ------- |
-| `docker: command not found` | Docker não instalado ou terminal aberto antes da instalação. Reabra o terminal. |
-| `permission denied` no Docker (Linux) | Rode `sudo usermod -aG docker $USER` e faça logout/login. |
-| `port is already allocated` | Outra coisa usa a porta. Pare o processo ou mude a porta no `docker-compose.yml`. |
-| `Connection refused` / timeout no banco | Projeto do Supabase pausado, ou credenciais erradas no `.env`. |
-| `release version 21 not supported` | Java antigo. Instale o JDK 21 e confira com `java -version`. |
-| App sobe mas dá erro de variável nula | `.env` não foi carregado. Refaça o passo de exportar as variáveis. |
+| Problema | Possível solução |
+|---|---|
+| `docker: command not found` | Verifique a configuração do Docker e do terminal. |
+| `permission denied` no Docker | Verifique as permissões do usuário no Linux. |
+| `port is already allocated` | Verifique se outro processo está utilizando a porta. |
+| `Connection refused` | Confira se o PostgreSQL está em execução e acessível. |
+| `release version 21 not supported` | Verifique se o JDK 21 está configurado corretamente. |
+| Erro de conexão com o banco | Confira os parâmetros de conexão configurados no ambiente. |
+
 
 ---
 
-## Segurança
-
-- Cada pessoa usa o próprio `.env`, com as **suas próprias credenciais**.
-- O `.env.example` traz apenas placeholders, sem valores reais.
+**SecureByte — Educação digital por meio da gamificação.**
