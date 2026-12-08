@@ -1,0 +1,50 @@
+/* Pedaços compartilhados pelos 4 jogos do desafio final (link de voltar e aviso de "resultado salvo"). */
+
+.voltar-nivel {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: 15px;
+    background: #eeedfe;
+    color: #26215c;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-weight: 700;
+    font-size: 15px;
+    text-decoration: none;
+    box-shadow: 0 6px 16px #26215c35;
+    transition: 0.2s;
+}
+
+.voltar-nivel:hover {
+    background: #26215c;
+    color: #eeedfe;
+}
+
+.voltar-nivel:focus-visible {
+    outline: 3px solid #26215c;
+    outline-offset: 3px;
+}
+
+/* Aviso "Resultado enviado!" que aparece na tela final */
+.salvo {
+    min-height: 1.4em;
+    font-size: 14px;
+    font-weight: 600;
+    color: #5eead4;
+}
+
+.salvo.falhou {
+    color: #ffb347;
+}
+
+/* Na tela final clara do nível 3 o fundo é claro: cores mais escuras */
+#telaFinal .caixa .salvo {
+    color: #1d7a6b;
+}
+
+#telaFinal .caixa .salvo.falhou {
+    color: #b45309;
+}

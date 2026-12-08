@@ -1,0 +1,202 @@
+    * {
+        margin: 0;
+        padding: 0;
+        scroll-behavior: smooth;
+        font-family: "Fredoka", sans-serif;
+        box-sizing: border-box;
+    }
+    
+     :root {
+        --cor-fundo: #EEEDFE;
+        /* Tom mais claro para o fundo da página */
+        --cor-suave: #CECBF6;
+        /* Tom médio para detalhes e bordas */
+        --cor-principal: #7F77DD;
+        /* Roxo médio para elementos de destaque */
+        --cor-viva: #9279e9;
+        /* Roxo vibrante para hovers e botões */
+        --cor-escura: #26215C;
+        /* Roxo bem escuro para textos e rodapé */
+        --branco: #FFFFFF;
+    }
+    
+    body {
+        background-color: var(--cor-fundo);
+        /* Grade grossa usando a cor escura --cor-tres */
+        background-attachment: fixed;
+        overflow-x: hidden;
+        width: 100%;
+    }
+    
+    main {
+        background: none;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem 1rem;
+    }
+    
+    .cardzao {
+        background: var(--branco);
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: 50rem;
+        min-height: 45rem;
+        border-radius: 2rem;
+        box-shadow: 0px 10px 30px rgba(38, 33, 92, 0.15);
+        /* Sombra mais suave e moderna */
+        margin-bottom: 3rem;
+        padding: 0%;
+    }
+    
+    .cabecalho {
+        color: var(--cor-escura);
+        padding: 2rem 2rem;
+        /* Padding em vez de margin fixa */
+        margin-bottom: 6rem;
+        width: 100%;
+        max-width: 60rem;
+        display: flex;
+        font-size: 1.6rem;
+        background: linear-gradient(90deg, var(--cor-suave), var(--cor-fundo));
+        border-top-left-radius: 2rem;
+        border-top-right-radius: 2rem;
+        min-height: 4rem;
+        margin-top: 0rem !important;
+    }
+    
+    .seta-voltar {
+        font-size: 2rem !important;
+        margin-right: 1rem;
+    }
+    
+    .topo {
+        display: flex;
+    }
+    
+    a {
+        text-decoration: none;
+    }
+    
+    .container-informacoes {
+        display: flex;
+        justify-content: center;
+        flex-direction: column;
+        width: 90%;
+        /* Ocupa 90% da largura em qualquer tela */
+        max-width: 50rem;
+        /* Não passa de 50rem no computador */
+        min-height: 30rem;
+        margin: 0 auto;
+        /* Garante centralização */
+    }
+    
+    .card {
+        border-radius: 2rem;
+        height: auto;
+        padding: 2rem;
+        color: var(--cor-escura);
+        box-shadow: #9279e9 0.8rem 0.8rem 2rem;
+        pointer-events: auto;
+        margin-bottom: 4rem;
+        /* Garante que o navegador aceite o clique */
+        /* Mantenha o restante do seu código de estilo aqui */
+    }
+    /* Isso garante que o link ocupe o tamanho todo do card */
+    
+    .link-card {
+        text-decoration: none;
+        color: inherit;
+        display: block;
+        /* Essencial para o link 'puxar' o tamanho da div */
+        width: 100%;
+    }
+    
+    .card span {
+        font-size: 1.4rem;
+    }
+    
+    .card p {
+        font-size: 1.4rem;
+        font-weight: bold;
+    }
+    
+    .card:hover {
+        color: var(--cor-viva);
+        transform: scale(0.98);
+        cursor: pointer;
+    }
+    
+    .rodape {
+        background: linear-gradient(90deg, #CECBF6, #c8bdf1);
+        backdrop-filter: blur(10px);
+        padding: 10px;
+        padding-bottom: 20px;
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        display: flex;
+        justify-content: space-around;
+        align-items: center;
+        z-index: 1000;
+    }
+    
+    .material-symbols-outlined {
+        font-size: 3rem;
+        color: var(--cor-escura);
+        cursor: pointer;
+        font-variation-settings: 'FILL' 1;
+        transition: all 0.7s ease;
+    }
+    
+    .material-symbols-outlined:hover {
+        color: var(--cor-viva);
+        transform: translateY(-3px);
+    }
+    /* Para tablets e celulares */
+    
+    @media (max-width: 768px) {
+        .cabecalho {
+            margin: 1.5rem 0;
+            /* Reduzi a margem externa */
+            padding: 0 1rem;
+        }
+        .topo {
+            gap: 1.3rem;
+            /* Reduzi o espaço entre a seta e o título de 4rem para 1rem */
+            width: 100%;
+            justify-content: flex-start;
+            align-items: center;
+            margin: 1rem;
+        }
+        h1 {
+            font-size: 1.4rem;
+            /* Diminuí o título para caber em uma linha só */
+        }
+        .container-informacoes {
+            gap: 1rem;
+            /* Espaço menor entre os cards */
+            width: 95%;
+            /* Ganha mais espaço horizontal */
+        }
+        .card {
+            padding: 1.2rem;
+            /* Menos preenchimento interno nos cards */
+            box-shadow: 0.4rem 0.4rem 1.5rem rgba(146, 121, 233, 0.4);
+            /* Seta a sombra mais sutil */
+        }
+    }
+    /* Para celulares muito pequenos (iPhone SE, etc) */
+    
+    @media (max-width: 380px) {
+        h1 {
+            font-size: 1.1rem;
+        }
+        .card p {
+            font-size: 1.1rem;
+        }
+    }

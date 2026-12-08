@@ -1,0 +1,356 @@
+/* ===== NÍVEL 3 - estilo próprio (não depende do style.css) ===== */
+
+:root {
+    --off-white: #EEEDFE;
+    --violeta-claro: #CECBF6;
+    --violeta-azulado: #7F77DD;
+    --violeta-medio: #9279e9;
+    --roxo-dark: #26215C;
+    --verde: #1d7a6b;
+    --vermelho: #c0394f;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html {
+    min-height: 100%;
+    background: linear-gradient(135deg, #EEEDFE 2%, #CECBF6 30%, #9279e9 100%);
+    background-attachment: fixed;
+}
+
+body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 24px 16px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: var(--roxo-dark);
+}
+
+/* Container central */
+#app {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* ===== HUD ===== */
+#hud {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.hud-box {
+    background: var(--off-white);
+    padding: 10px 16px;
+    border-radius: 14px;
+    font-weight: 700;
+    font-size: 15px;
+    box-shadow: 0 6px 16px rgba(38, 33, 92, .2);
+}
+
+/* ===== PERGUNTA ===== */
+#q {
+    background: var(--off-white);
+    padding: 20px 22px;
+    border-radius: 18px;
+    font-size: 18px;
+    line-height: 1.5;
+    text-align: center;
+    font-weight: 600;
+    box-shadow: 0 8px 20px rgba(38, 33, 92, .2);
+}
+
+/* ===== ALTERNATIVAS + FEEDBACK ===== */
+#wrap {
+    background: var(--off-white);
+    padding: 14px;
+    border-radius: 18px;
+    box-shadow: 0 10px 25px rgba(38, 33, 92, .25);
+}
+
+#opcoes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+button {
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--off-white);
+    background: linear-gradient(135deg, #484099, var(--violeta-azulado));
+    border: none;
+    border-radius: 14px;
+    padding: 14px 18px;
+    cursor: pointer;
+    box-shadow: 0 5px 12px rgba(38, 33, 92, .25);
+    transition: transform .2s, background .2s;
+}
+
+button:hover:not(:disabled) {
+    background: var(--roxo-dark);
+    transform: translateY(-2px);
+}
+
+button:focus-visible {
+    outline: 3px solid var(--roxo-dark);
+    outline-offset: 2px;
+}
+
+#opcoes button {
+    width: 100%;
+    text-align: left;
+}
+
+#opcoes button:disabled {
+    cursor: default;
+    opacity: .75;
+}
+
+#opcoes button.certa {
+    background: var(--verde);
+    color: #fff;
+    opacity: 1;
+}
+
+#opcoes button.errada {
+    background: var(--vermelho);
+    color: #fff;
+    opacity: 1;
+}
+
+#feedback {
+    margin-top: 12px;
+    padding: 14px 16px;
+    background: #fff;
+    border-left: 6px solid var(--violeta-azulado);
+    border-radius: 12px;
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+#feedback strong {
+    display: block;
+    margin-bottom: 4px;
+}
+
+#feedback.acerto {
+    border-left-color: var(--verde);
+}
+
+#feedback.erro {
+    border-left-color: var(--vermelho);
+}
+
+/* ===== BOTÃO PRÓXIMA ===== */
+#ferramentas {
+    display: flex;
+    justify-content: center;
+}
+
+#proxima {
+    background: var(--off-white);
+    color: var(--roxo-dark);
+    min-width: 220px;
+}
+
+#proxima:hover:not(:disabled) {
+    background: var(--roxo-dark);
+    color: var(--off-white);
+}
+
+/* ===== TELA FINAL ===== */
+#telaFinal {
+    position: fixed;
+    inset: 0;
+    display: none;
+    /* o JS troca para flex */
+    overflow-y: auto;
+    align-items: safe center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(38, 33, 92, .9);
+    text-align: center;
+}
+
+#telaFinal .caixa {
+    width: 100%;
+    max-width: 460px;
+    padding: 32px 28px;
+    background: var(--off-white);
+    border-radius: 22px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .4);
+}
+
+#telaFinal h1 {
+    font-size: 26px;
+    margin-bottom: 16px;
+}
+
+#telaFinal p {
+    margin-bottom: 12px;
+    line-height: 1.5;
+    color: #4b466b;
+}
+
+#reiniciar {
+    margin-top: 12px;
+}
+
+/* ===== UTILITÁRIO ===== */
+.hide {
+    display: none !important;
+}
+
+/* ===== CELULAR ===== */
+@media (max-width: 600px) {
+    body {
+        padding: 14px 10px;
+    }
+
+    .hud-box {
+        font-size: 13px;
+        padding: 8px 12px;
+    }
+
+    #q {
+        font-size: 16px;
+        padding: 16px;
+    }
+
+    button {
+        font-size: 15px;
+        padding: 12px 14px;
+    }
+}
+
+/* ===== CENAS DAS MISSÕES ===== */
+#cena.fim {
+    pointer-events: none;
+    opacity: .85;
+}
+
+#cena input[type="text"] {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 16px;
+    font-family: inherit;
+    border: 2px solid var(--violeta-claro);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--roxo-dark);
+}
+
+.cartao {
+    background: #fff;
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    line-height: 1.6;
+    font-size: 15px;
+}
+
+.regras {
+    list-style: none;
+    margin: 12px 0;
+    font-size: 15px;
+    line-height: 1.8;
+}
+
+.regras li.ok::before {
+    content: "✔ ";
+    color: var(--verde);
+    font-weight: 700;
+}
+
+.regras li.nao::before {
+    content: "✖ ";
+    color: var(--vermelho);
+    font-weight: 700;
+}
+
+.aviso {
+    margin: 10px 0;
+    font-size: 14px;
+    color: var(--vermelho);
+    font-weight: 600;
+    min-height: 20px;
+}
+
+/* navegador falso */
+.navegador {
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 12px;
+    border: 2px solid var(--violeta-claro);
+}
+
+.barra {
+    background: #e6e4f3;
+    padding: 10px 12px;
+    font-size: 14px;
+    word-break: break-all;
+}
+
+.pagina {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+}
+
+.falso-campo {
+    background: #f1f0f7;
+    border-radius: 8px;
+    padding: 10px;
+    color: #8a86a3;
+    font-size: 14px;
+}
+
+.parte {
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 2px 4px;
+    border: 2px dashed transparent;
+    display: inline-block;
+}
+
+.parte:hover {
+    border-color: var(--violeta-medio);
+}
+
+.parte.marcado {
+    background: #ffe1e6;
+    border-color: var(--vermelho);
+    border-style: solid;
+}
+
+.dica-clique {
+    font-size: 14px;
+    margin-bottom: 10px;
+    color: #4b466b;
+}
+
+.linha-botoes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.linha-botoes button {
+    text-align: left;
+}
